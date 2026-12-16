@@ -7,7 +7,7 @@ use std::{
     mem::size_of,
 };
 
-pub const FORMAT: &str = "slither-sim-checkpoint-v3";
+pub const FORMAT: &str = "slither-sim-checkpoint-v4";
 pub const RULES_REVISION: &str = "slither-sim-rules-v6";
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -48,6 +48,16 @@ struct Envelope {
     state: State,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "SpawnConfig", rename_all = "camelCase", deny_unknown_fields)]
+struct SpawnConfigRecord {
+    mode: SpawnMode,
+    #[serde(deserialize_with = "required_option")]
+    min_radius: Option<f64>,
+    #[serde(deserialize_with = "required_option")]
+    max_radius: Option<f64>,
+}
+
 // Full checkpoint configuration, independent of request defaults and presets.
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "Config", rename_all = "camelCase", deny_unknown_fields)]
@@ -73,10 +83,8 @@ struct ConfigRecord {
     boost_food: BoostFoodConfig,
     #[serde(deserialize_with = "required_option")]
     pit: Option<PitConfig>,
-    #[serde(deserialize_with = "required_option")]
-    spawn_radius: Option<f64>,
-    #[serde(deserialize_with = "required_option")]
-    spawn_radius_max: Option<f64>,
+    #[serde(with = "SpawnConfigRecord")]
+    spawn: SpawnConfig,
     #[serde(deserialize_with = "required_option")]
     kill_score_seconds: Option<f64>,
     #[serde(deserialize_with = "required_option")]
@@ -737,7 +745,7 @@ impl State {
         // including before tick one. The live radius records that growth;
         // no queued-request/controller state belongs in the core checkpoint.
         let admission_growth =
-            config.dynamic_radius && config.spawn_radius.is_some() && config.min_score.is_some();
+            config.dynamic_radius && config.spawn.is_circular() && config.min_score.is_some();
         let admission_limit = config.seat_radius(self.slots.len()).min(MAGNITUDE);
         let grew_after = |radius: f64| {
             admission_growth && self.radius > radius && self.radius <= radius.max(admission_limit)

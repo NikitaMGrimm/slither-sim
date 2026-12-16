@@ -134,6 +134,64 @@ pub struct PitConfig {
     pub radius: f64,
 }
 
+/// How new lives choose their spawn pose and admission checks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SpawnMode {
+    /// Straight two-segment newborns and official spawn admission.
+    #[default]
+    Official,
+    /// Curved bodies along a circle with tangent heading and strict circular admission.
+    Circular,
+}
+
+/// Spawn mode and radial bounds from the arena center, in world units.
+///
+/// In [`SpawnMode::Official`], omitting both radii uses the observed official
+/// radial grid; setting `min_radius` and/or `max_radius` samples uniformly by
+/// area within those bounds, clamped to the 100-unit wall margin.
+/// In [`SpawnMode::Circular`], `min_radius` is required and `max_radius`
+/// optionally extends the spawn ring into an area-uniform band.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct SpawnConfig {
+    pub mode: SpawnMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_radius: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_radius: Option<f64>,
+}
+
+impl SpawnConfig {
+    /// Circular newborn bodies along a single circle of `radius`.
+    pub fn circular(radius: f64) -> Self {
+        Self {
+            mode: SpawnMode::Circular,
+            min_radius: Some(radius),
+            max_radius: None,
+        }
+    }
+
+    /// Circular newborn bodies across `[min_radius, max_radius]`.
+    pub fn circular_band(min_radius: f64, max_radius: f64) -> Self {
+        Self {
+            mode: SpawnMode::Circular,
+            min_radius: Some(min_radius),
+            max_radius: Some(max_radius),
+        }
+    }
+
+    /// Whether new lives use circular bodies and strict circular admission.
+    pub fn is_circular(&self) -> bool {
+        self.mode == SpawnMode::Circular
+    }
+
+    /// Inner circle radius when `mode` is [`SpawnMode::Circular`].
+    pub fn circular_radius(&self) -> Option<f64> {
+        self.is_circular().then_some(self.min_radius).flatten()
+    }
+}
+
 /// Named starting point for a JSON world config; explicit fields override it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -201,11 +259,8 @@ pub struct Config {
     pub boost_food: BoostFoodConfig,
     /// Optional one-way inner boundary; leaving it kills with `DeathReason::Pit`.
     pub pit: Option<PitConfig>,
-    /// Inner distance of circular newborn bodies; `None` keeps official admission.
-    pub spawn_radius: Option<f64>,
-    /// Outer distance, sampled uniformly by area from `spawn_radius`. None keeps
-    /// a single circle. Circular lives require full clearance and head-path safety.
-    pub spawn_radius_max: Option<f64>,
+    /// Spawn mode (`official` or `circular`) and radial bounds from the center.
+    pub spawn: SpawnConfig,
     /// Window of `Simulator::kill_score`: each credited kill counts for this
     /// many seconds, across the slot's lives. `None` keeps no kill score.
     pub kill_score_seconds: Option<f64>,
@@ -213,8 +268,8 @@ pub struct Config {
     /// it, and boosting or the kiosk penalty spend only mass above that floor;
     /// boosting at the floor is free. Death food excludes free floor mass unless
     /// `food_only_inside_pit` selects full, spatially filtered death budgets.
-    /// Requires `spawn_radius`, the ring that new bodies lie along. Read when a
-    /// world is created.
+    /// Requires circular spawn mode (`spawn.mode: "circular"`), the ring that
+    /// new bodies lie along. Read when a world is created.
     pub min_score: Option<u32>,
 }
 
@@ -250,10 +305,7 @@ struct ConfigWire {
     boost_food: BoostFoodConfig,
     #[serde(skip_serializing_if = "Option::is_none")]
     pit: Option<PitConfig>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    spawn_radius: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    spawn_radius_max: Option<f64>,
+    spawn: SpawnConfig,
     #[serde(skip_serializing_if = "Option::is_none")]
     kill_score_seconds: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -364,7 +416,7 @@ impl Config {
     pub(crate) fn size_for_population(&mut self, population: usize) {
         // Circular seat-following keeps radius/pit/spawn settings as reference
         // geometry. Scaling them here would move the controller's base too.
-        if self.dynamic_radius && self.spawn_radius.is_some() && self.min_score.is_some() {
+        if self.dynamic_radius && self.spawn.is_circular() && self.min_score.is_some() {
             return;
         }
         let radius = population_radius(population);
@@ -382,7 +434,7 @@ impl Config {
     /// Provisional mode choice, iterated through local playtesting.
     /// research/battledome/2026-10-27-arena-playtest/REPORT.md
     pub(crate) fn seat_radius(&self, seats: usize) -> f64 {
-        if self.dynamic_radius && self.spawn_radius.is_some() && self.min_score.is_some() {
+        if self.dynamic_radius && self.spawn.is_circular() && self.min_score.is_some() {
             (self.radius * (seats.max(32) as f64 / 32.).sqrt()).min(checkpoint::MAGNITUDE)
         } else {
             population_radius(seats)
@@ -390,7 +442,7 @@ impl Config {
     }
 
     pub(crate) fn circular_scale(&self, radius: f64) -> f64 {
-        if self.dynamic_radius && self.spawn_radius.is_some() && self.min_score.is_some() {
+        if self.dynamic_radius && self.spawn.is_circular() && self.min_score.is_some() {
             radius / self.radius
         } else {
             1.
@@ -461,8 +513,7 @@ impl Config {
             ambient_food: AmbientFoodConfig::default(),
             boost_food: BoostFoodConfig::default(),
             pit: None,
-            spawn_radius: None,
-            spawn_radius_max: None,
+            spawn: SpawnConfig::default(),
             kill_score_seconds: None,
             min_score: None,
         }
@@ -510,12 +561,11 @@ impl Config {
                 ..PreyConfig::default()
             },
             pit: Some(PitConfig { radius: PIT }),
-            spawn_radius: Some((PIT + RADIUS) / 2.0),
             // Custom policy: sqrt((3584 - 60)^2 - 3400^2) / 437.5 = 2.12 s
             // of straight tangent travel at maximum boost before the spawn wall
             // margin. Never place a life between the old ring and the middle.
             // research/battledome/2026-10-26-safe-spawn/REPORT.md
-            spawn_radius_max: Some(3400.0),
+            spawn: SpawnConfig::circular_band((PIT + RADIUS) / 2.0, 3400.0),
             kill_score_seconds: Some(900.0),
             min_score: Some(400),
             ..Self::official(1)
@@ -647,11 +697,11 @@ impl Config {
                 ),
             ));
         }
-        if self.min_score.is_some() && self.spawn_radius.is_none() {
+        if self.min_score.is_some() && !self.spawn.is_circular() {
             return Err(SimError::config(
                 Constraint::Missing,
-                "spawnRadius",
-                "minScore requires spawnRadius, the ring new lives lie along",
+                "spawn.mode",
+                "minScore requires circular spawn mode, the ring new lives lie along",
             ));
         }
         // The whole centerline must clear the pit: the midpoint of a 42-unit
@@ -661,52 +711,93 @@ impl Config {
             .min_score
             .and_then(MassFloor::for_score)
             .map_or(2, |floor| floor.segments);
-        if self.spawn_radius_max.is_some_and(|outer| {
-            !outer.is_finite() || self.spawn_radius.is_none_or(|inner| outer < inner)
-        }) {
-            return Err(SimError::config(
-                if !self.spawn_radius_max.unwrap().is_finite() {
-                    Constraint::NonFinite
-                } else if self.spawn_radius.is_none() {
-                    Constraint::Missing
-                } else {
-                    Constraint::Ordering
-                },
-                "spawnRadiusMax",
-                "spawnRadiusMax requires spawnRadius and must be finite and at least spawnRadius, so the spawn band is ordered",
-            ));
-        }
-        let invalid = [
-            ("spawnRadius", self.spawn_radius),
-            ("spawnRadiusMax", self.spawn_radius_max),
-        ]
-        .into_iter()
-        .find_map(|(name, spawn)| {
-            let spawn = spawn?;
-            let roundoff = crate::spawn::ring_roundoff(spawn);
-            let lower = spawn - roundoff;
-            let upper = spawn + roundoff;
-            let fits = spawn.is_finite()
-                && upper < self.radius - SPAWN_WALL_MARGIN
-                && pit.is_none_or(|pit| lower > pit.hypot(ANCHOR_SPACING / 2.0))
-                && crate::spawn::ring_step(lower, segments).is_some()
-                && crate::spawn::ring_step(upper, segments).is_some();
-            (!fits).then_some(name)
-        });
-        if let Some(name) = invalid {
-            return Err(SimError::config(
-                if name == "spawnRadius" && !self.spawn_radius.unwrap().is_finite() {
-                    Constraint::NonFinite
-                } else {
-                    Constraint::OutsideArena
-                },
-                name,
-                format!(
-                    "{name} must lie outside pit.radius and more than {SPAWN_WALL_MARGIN} inside \
-                 radius, with body chords outside the pit and room for a new life's \
-                 {segments} anchors 42 apart plus its head-tail body clearance"
-                ),
-            ));
+        match self.spawn.mode {
+            SpawnMode::Circular => {
+                let Some(inner) = self.spawn.min_radius else {
+                    return Err(SimError::config(
+                        Constraint::Missing,
+                        "spawn.minRadius",
+                        "Circular spawn mode requires spawn.minRadius",
+                    ));
+                };
+                if let Some(outer) = self.spawn.max_radius {
+                    if !outer.is_finite() {
+                        return Err(SimError::config(
+                            Constraint::NonFinite,
+                            "spawn.maxRadius",
+                            "spawn.maxRadius must be finite",
+                        ));
+                    }
+                    if inner.is_finite() && outer < inner {
+                        return Err(SimError::config(
+                            Constraint::Ordering,
+                            "spawn.maxRadius",
+                            "spawn.maxRadius must be at least spawn.minRadius, so the spawn band is ordered",
+                        ));
+                    }
+                }
+                let invalid = [
+                    ("spawn.minRadius", self.spawn.min_radius),
+                    ("spawn.maxRadius", self.spawn.max_radius),
+                ]
+                .into_iter()
+                .find_map(|(name, spawn)| {
+                    let spawn = spawn?;
+                    let roundoff = crate::spawn::ring_roundoff(spawn);
+                    let lower = spawn - roundoff;
+                    let upper = spawn + roundoff;
+                    let fits = spawn.is_finite()
+                        && upper < self.radius - SPAWN_WALL_MARGIN
+                        && pit.is_none_or(|pit| lower > pit.hypot(ANCHOR_SPACING / 2.0))
+                        && crate::spawn::ring_step(lower, segments).is_some()
+                        && crate::spawn::ring_step(upper, segments).is_some();
+                    (!fits).then_some(name)
+                });
+                if let Some(name) = invalid {
+                    return Err(SimError::config(
+                        if name == "spawn.minRadius" && !inner.is_finite() {
+                            Constraint::NonFinite
+                        } else {
+                            Constraint::OutsideArena
+                        },
+                        name,
+                        format!(
+                            "{name} must lie outside pit.radius and more than {SPAWN_WALL_MARGIN} inside \
+                         radius, with body chords outside the pit and room for a new life's \
+                         {segments} anchors 42 apart plus its head-tail body clearance"
+                        ),
+                    ));
+                }
+            }
+            SpawnMode::Official => {
+                if let Some(inner) = self.spawn.min_radius
+                    && let Some(rule) = Constraint::nonnegative(inner)
+                {
+                    return Err(SimError::config(
+                        rule,
+                        "spawn.minRadius",
+                        "spawn.minRadius must be finite and nonnegative",
+                    ));
+                }
+                if let Some(outer) = self.spawn.max_radius
+                    && let Some(rule) = Constraint::positive(outer)
+                {
+                    return Err(SimError::config(
+                        rule,
+                        "spawn.maxRadius",
+                        "spawn.maxRadius must be positive and finite",
+                    ));
+                }
+                if let (Some(inner), Some(outer)) = (self.spawn.min_radius, self.spawn.max_radius)
+                    && outer < inner
+                {
+                    return Err(SimError::config(
+                        Constraint::Ordering,
+                        "spawn.maxRadius",
+                        "spawn.maxRadius must be at least spawn.minRadius, so the spawn band is ordered",
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -1076,7 +1167,7 @@ impl Simulator {
     }
     fn push_ring(&mut self, id: String, index: usize, count: usize) -> Result<usize, SimError> {
         let a = index as f64 / count as f64 * TAU;
-        let (body, heading) = match self.config.spawn_radius {
+        let (body, heading) = match self.config.spawn.circular_radius() {
             // A ring life lies along the ring, counterclockwise.
             Some(distance) => self.spawn_body(
                 Point {
@@ -1140,13 +1231,14 @@ impl Simulator {
     fn spawn_segments(&self) -> usize {
         self.min_mass.map_or(2, |floor| floor.segments)
     }
-    /// Head-first body and heading of a new life at `head`. With `spawnRadius`,
-    /// its anchors lie 42 apart along the circle through `head` around the
-    /// center, turning the way `heading` leans, and it heads along the circle;
-    /// an error if that circle cannot hold them. Otherwise two segments lie
-    /// straight behind `heading`. Pass the result to `body_is_clear` and `respawn_body`.
+    /// Head-first body and heading of a new life at `head`. In circular spawn
+    /// mode, its anchors lie 42 apart along the circle through `head` around
+    /// the center, turning the way `heading` leans, and it heads along the
+    /// circle; an error if that circle cannot hold them. Otherwise two
+    /// segments lie straight behind `heading`. Pass the result to
+    /// `body_is_clear` and `respawn_body`.
     pub fn spawn_body(&self, head: Point, heading: f64) -> Result<(Vec<Point>, f64), SimError> {
-        if self.config.spawn_radius.is_none() {
+        if !self.config.spawn.is_circular() {
             let tail = Point {
                 x: head.x - heading.cos() * 42.0,
                 y: head.y - heading.sin() * 42.0,
@@ -1527,7 +1619,7 @@ impl Simulator {
     /// False leaves the radius untouched when a recent host birth holds growth.
     pub(crate) fn grow_for_seats(&mut self, seats: usize, permitted: bool) -> bool {
         if self.config.dynamic_radius
-            && self.config.spawn_radius.is_some()
+            && self.config.spawn.is_circular()
             && self.config.min_score.is_some()
         {
             let target = self.config.seat_radius(seats).min(checkpoint::MAGNITUDE);
@@ -4066,7 +4158,7 @@ mod death_food_density_tests {
                     radius: 5000.0,
                     food_count: 0,
                     ambient_replenish_per_second: 0.0,
-                    spawn_radius: Some(2684.0),
+                    spawn: SpawnConfig::circular(2684.0),
                     min_score: Some(min_score),
                     ..Config::sandbox()
                 },

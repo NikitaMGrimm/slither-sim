@@ -162,7 +162,7 @@ impl RawSimulator {
         Ok(())
     }
     pub(crate) fn waits_for_spawn(&self) -> bool {
-        self.backend.world.config().spawn_radius.is_some()
+        self.backend.world.config().spawn.is_circular()
     }
 
     fn remote(&self, slot: usize) -> Result<(), String> {

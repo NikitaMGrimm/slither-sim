@@ -1,4 +1,4 @@
-use crate::{Config, Point, physics};
+use crate::{Config, Point, SpawnMode, physics};
 use std::f64::consts::{FRAC_PI_2, PI, SQRT_2, TAU};
 
 #[cfg(feature = "networking")]
@@ -30,28 +30,56 @@ pub(crate) const DEPARTURE_PATH_CLEARANCE: f64 = 400.0;
 #[cfg(feature = "networking")]
 pub(crate) const WAITING: &str = "Spawn candidate search exhausted: no safe circular pose sampled";
 
+/// Sample a spawn distance from the arena center for `unit` in `[0, 1)`.
+///
 /// Circular lives sample their configured band uniformly by area; a missing
-/// outer radius keeps a single circle. None keeps the official grid and stream.
+/// `max_radius` keeps a single circle. Official lives without explicit bounds
+/// keep the observed radial grid; explicit `min_radius`/`max_radius` sample
+/// uniformly by area within those bounds, clamped to the 100-unit wall margin.
 /// `arena_radius` is the live boundary, independent of Config's initial radius.
 pub fn spawn_distance(config: &Config, arena_radius: f64, unit: f64) -> f64 {
-    match config.spawn_radius {
-        Some(inner) => {
+    match config.spawn.mode {
+        SpawnMode::Circular => {
+            let inner = config.spawn.min_radius.unwrap_or(0.0);
             config.circular_scale(arena_radius)
-                * config.spawn_radius_max.map_or(inner, |outer| {
+                * config.spawn.max_radius.map_or(inner, |outer| {
                     // Interpolate normalized squared radii to avoid squaring a large
                     // finite custom radius. Validation guarantees 0 < inner <= outer.
                     outer * ((inner / outer).powi(2) * (1.0 - unit) + unit).sqrt()
                 })
         }
-        None => sample_spawn_distance(arena_radius, unit),
+        SpawnMode::Official => match (config.spawn.min_radius, config.spawn.max_radius) {
+            (None, None) => sample_spawn_distance(arena_radius, unit),
+            (min_radius, max_radius) => {
+                sample_bounded_spawn_distance(arena_radius, min_radius, max_radius, unit)
+            }
+        },
     }
+}
+
+/// Area-weighted spawn distance within optional `[min_radius, max_radius]`,
+/// clamped to the 100-unit wall margin of `arena_radius`. Configuration policy,
+/// not an official server rule.
+pub fn sample_bounded_spawn_distance(
+    arena_radius: f64,
+    min_radius: Option<f64>,
+    max_radius: Option<f64>,
+    unit: f64,
+) -> f64 {
+    let edge = (arena_radius - 100.0).max(0.0);
+    let inner = min_radius.unwrap_or(0.0).clamp(0.0, edge);
+    let outer = max_radius.unwrap_or(edge).clamp(inner, edge);
+    if outer <= inner {
+        return inner;
+    }
+    outer * ((inner / outer).powi(2) * (1.0 - unit) + unit).sqrt()
 }
 
 /// A `segments`-anchor body along the circle through `head` around the center,
 /// trailing the head at the 42-unit anchor spacing, and its tangent heading.
 /// It turns counterclockwise when `heading` leans that way, else clockwise.
 /// `None` when the circle cannot hold the body without wrapping onto itself.
-/// A mode design choice for `spawnRadius` lives; see docs/configuration.md#battledome.
+/// A mode design choice for circular spawn lives; see docs/configuration.md#battledome.
 pub fn ring_body(head: Point, heading: f64, segments: usize) -> Option<(Vec<Point>, f64)> {
     let radius = head.distance(Point::default());
     let step = ring_step(radius, segments)?;

@@ -235,7 +235,8 @@ pub fn geometric_reply(
             "slither-sim-json-v3"
             | "slither-sim-json-v4"
             | "slither-sim-json-v5"
-            | "slither-sim-json-v6",
+            | "slither-sim-json-v6"
+            | "slither-sim-json-v7",
         ) => {}
         _ => return Err("Unknown geometric comparison contract".into()),
     }

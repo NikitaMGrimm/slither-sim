@@ -21,7 +21,7 @@ mod frame;
 #[cfg(test)]
 mod tests;
 
-pub const PROTOCOL: &str = "slither-sim-json-v6";
+pub const PROTOCOL: &str = "slither-sim-json-v7";
 
 /// A step rejected before advancement, or a failure after advancement began.
 #[derive(Debug, PartialEq, Eq)]
@@ -775,7 +775,7 @@ mod reset_tests {
             agents: NonZeroU32::new(484).unwrap(),
             config: Config {
                 // This ring fits only after population sizing enlarges the default arena.
-                spawn_radius: Some(1000.),
+                spawn: crate::SpawnConfig::circular(1000.),
                 food_count: 0,
                 ambient_replenish_per_second: 0.,
                 ..Config::default()
@@ -790,7 +790,7 @@ mod reset_tests {
         typed.commit_reset(prepared);
         let mut json = Session::new();
         let reply: serde_json::Value = serde_json::from_slice(&json.request(
-            br#"{"op":"reset","agents":484,"config":{"spawnRadius":1000,"foodCount":0,"ambientReplenishPerSecond":0}}"#,
+            br#"{"op":"reset","agents":484,"config":{"spawn":{"mode":"circular","minRadius":1000},"foodCount":0,"ambientReplenishPerSecond":0}}"#,
         ))
         .unwrap();
         assert!(reply.get("error").is_none(), "{reply}");

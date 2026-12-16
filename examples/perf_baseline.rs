@@ -499,16 +499,16 @@ impl Driver {
                 "segments": {"min": scenario.segments.0, "max": scenario.segments.1},
                 "clearance": scenario.clearance, "controller": scenario.controller.definition(),
                 "lifecycle": {
-                    "placement": if scenario.world.config().spawn_radius.is_some() {
+                    "placement": if scenario.world.config().spawn.is_circular() {
                         "add, mark dead, then Simulator::spawn_body and respawn_body in the configured band; floor-size lives; blocked initial slots queue for retries"
                     } else {
                         "add, mark dead, then Simulator::respawn at a clear sampled pose"
                     },
                     "respawn": "dead slots queue in death order and respawn at the next operation boundary",
-                    "placementAttempts": if scenario.world.config().spawn_radius.is_some() {
+                    "placementAttempts": if scenario.world.config().spawn.is_circular() {
                         RESPAWN_ATTEMPTS
                     } else { PLACEMENT_ATTEMPTS }, "respawnAttempts": RESPAWN_ATTEMPTS,
-                    "respawnRetryTicks": if scenario.world.config().spawn_radius.is_some() {
+                    "respawnRetryTicks": if scenario.world.config().spawn.is_circular() {
                         RING_RESPAWN_RETRY_TICKS
                     } else { RESPAWN_RETRY_TICKS },
                     "epochOperations": scenario.epoch,
@@ -1954,7 +1954,7 @@ impl Scene {
         for slot in 0..scenario.population {
             runtime::retire(&mut world, slot)?;
         }
-        let retry_ticks = if world.config().spawn_radius.is_some() {
+        let retry_ticks = if world.config().spawn.is_circular() {
             RING_RESPAWN_RETRY_TICKS
         } else {
             RESPAWN_RETRY_TICKS
@@ -1970,14 +1970,14 @@ impl Scene {
         };
         for slot in 0..scenario.population {
             let segments = scene.draw_segments();
-            let attempts = if scene.world.config().spawn_radius.is_some() {
+            let attempts = if scene.world.config().spawn.is_circular() {
                 RESPAWN_ATTEMPTS
             } else {
                 PLACEMENT_ATTEMPTS
             };
             match scene.pose(segments, attempts) {
                 Some((head, heading)) => scene.respawn(slot, head, heading, segments)?,
-                None if scene.world.config().spawn_radius.is_some() => {
+                None if scene.world.config().spawn.is_circular() => {
                     // Newborn ring capacity is smaller than the eventual living population.
                     scene.queue.push_back((slot, segments, scene.retry_ticks));
                 }
@@ -2007,7 +2007,7 @@ impl Scene {
                 x: angle.cos() * distance,
                 y: angle.sin() * distance,
             };
-            let clear = if self.world.config().spawn_radius.is_some() {
+            let clear = if self.world.config().spawn.is_circular() {
                 let (body, _) = self.world.spawn_body(head, heading).ok()?;
                 self.world.body_is_clear(&body, self.clearance)
             } else {
@@ -2028,7 +2028,7 @@ impl Scene {
         heading: f64,
         segments: usize,
     ) -> Result<(), String> {
-        if self.world.config().spawn_radius.is_some() {
+        if self.world.config().spawn.is_circular() {
             let (body, heading) = self
                 .world
                 .spawn_body(head, heading)
@@ -2564,7 +2564,7 @@ mod tests {
                     "{}",
                     scenario.id
                 );
-                if scene.world.config().spawn_radius.is_none() {
+                if !scene.world.config().spawn.is_circular() {
                     assert!(scene.queue.is_empty());
                 }
                 assert!(scene.world.deaths().is_empty());
@@ -2591,8 +2591,8 @@ mod tests {
         let check = |world: &Simulator, slot: usize| {
             let snake = &world.snakes()[slot];
             let ring = snake.head.distance(Point::default());
-            assert!(ring >= world.config().spawn_radius.unwrap() - 1e-9);
-            assert!(ring <= world.config().spawn_radius_max.unwrap() + 1e-9);
+            assert!(ring >= world.config().spawn.min_radius.unwrap() - 1e-9);
+            assert!(ring <= world.config().spawn.max_radius.unwrap() + 1e-9);
             let (body, heading) = world.spawn_body(snake.head, snake.heading).unwrap();
             assert_eq!(snake.body, body);
             assert!((snake.heading - heading).abs() < 1e-12);
