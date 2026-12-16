@@ -15,7 +15,7 @@ test('finite tail crossing pipeline on production loopback host', {
   const config = path.join(directory, 'host.json'), plan = path.join(directory, 'plan.json');
   fs.writeFileSync(config, JSON.stringify({ bind: '127.0.0.1:0', seed: 7, players: { max: 2 },
     bots: { count: 0, threads: 1 }, simulation: { delivery: 'official', world: {
-      radius: 10000, vision: 20000, spawnRadius: 600, minScore: 100, foodCount: 0,
+      radius: 10000, vision: 20000, spawn: { mode: 'circular', minRadius: 600 }, minScore: 100, foodCount: 0,
       ambientReplenishPerSecond: 0, prey: { count: 0 } } } }));
   fs.writeFileSync(plan, JSON.stringify({ dataOrigin: 'local-simulator' }));
   const binary = path.resolve(process.env.CARGO_TARGET_DIR ?? 'target', 'debug', process.platform === 'win32' ? 'slither-sim.exe' : 'slither-sim');

@@ -915,8 +915,7 @@ fn mass_floor_kiosk_credit_and_cross_life_kill_history_round_trip() {
             radius: 1000.,
             food_count: 0,
             ambient_replenish_per_second: 0.,
-            spawn_radius: Some(500.),
-            spawn_radius_max: None,
+            spawn: slither_sim::SpawnConfig::circular(500.),
             pit: Some(slither_sim::PitConfig { radius: 100. }),
             kill_score_seconds: Some(2.),
             ..Config::battledome()
@@ -1064,7 +1063,7 @@ fn live_radius_inside_the_initial_spawn_ring_still_checkpoints() {
     let mut config = Config {
         food_count: 0,
         ambient_replenish_per_second: 0.,
-        spawn_radius: Some(500.),
+        spawn: slither_sim::SpawnConfig::circular(500.),
         radius_updates: vec![RadiusUpdate {
             time: 0.007,
             radius: 550.,
@@ -1118,7 +1117,7 @@ fn checkpoints_validate_the_initial_rules_and_unmoved_live_radius() {
     let mut config = Config {
         food_count: 0,
         ambient_replenish_per_second: 0.,
-        spawn_radius: Some(500.),
+        spawn: slither_sim::SpawnConfig::circular(500.),
         ..Config::sandbox()
     };
     config.kiosk.enabled = false;
@@ -1132,7 +1131,7 @@ fn checkpoints_validate_the_initial_rules_and_unmoved_live_radius() {
     bad["config"]["radius"] = json!(550.);
     bad["state"]["radius"] = json!(550.);
     let error = rejects_atomic(&mut ring, &bad);
-    assert_eq!(error.field.as_deref(), Some("config.spawnRadius"));
+    assert_eq!(error.field.as_deref(), Some("config.spawn.minRadius"));
 
     // Before any recorded update, only a dynamic controller step moves it.
     let mut fixed = world();
@@ -1252,21 +1251,27 @@ fn checkpoint_slots_have_no_500_agent_policy_cap() {
 fn old_checkpoint_format_is_rejected_atomically() {
     let mut incumbent = world();
     let mut old = value(&incumbent);
-    assert_eq!(old["format"], "slither-sim-checkpoint-v3");
-    old["format"] = json!("slither-sim-checkpoint-v1");
-    let error = rejects_atomic(&mut incumbent, &old);
-    assert!(matches!(
-        error.kind,
-        ErrorKind::UnsupportedCheckpoint { .. }
-    ));
-    assert_eq!(error.field.as_deref(), Some("format"));
+    assert_eq!(old["format"], "slither-sim-checkpoint-v4");
+    for format in [
+        "slither-sim-checkpoint-v1",
+        "slither-sim-checkpoint-v2",
+        "slither-sim-checkpoint-v3",
+    ] {
+        old["format"] = json!(format);
+        let error = rejects_atomic(&mut incumbent, &old);
+        assert!(matches!(
+            error.kind,
+            ErrorKind::UnsupportedCheckpoint { .. }
+        ));
+        assert_eq!(error.field.as_deref(), Some("format"));
+    }
 }
 
 #[test]
 fn old_rules_revision_is_rejected_atomically_without_changing_the_format() {
     let mut incumbent = world();
     let mut old = value(&incumbent);
-    assert_eq!(old["format"], "slither-sim-checkpoint-v3");
+    assert_eq!(old["format"], "slither-sim-checkpoint-v4");
     assert_eq!(old["rulesRevision"], "slither-sim-rules-v6");
     for revision in [
         "slither-sim-rules-v1",

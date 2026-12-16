@@ -37,5 +37,5 @@ pub use simulator::checkpoint::{Checkpoint, EventRecording, RestoreOptions};
 pub use simulator::{
     AmbientFoodConfig, BoostAccounting, BoostFoodConfig, Config, DeathFoodConfig, FoodSpawnEvent,
     InitialPopulation, InitialSpeed, PickupEvent, PickupItem, PitConfig, Placement, Preset,
-    ReplayLife, ReplayPrey, Scenario, Simulator, WorldOptions,
+    ReplayLife, ReplayPrey, Scenario, Simulator, SpawnConfig, SpawnMode, WorldOptions,
 };

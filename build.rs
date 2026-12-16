@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
     // Shared performance examples also compile against older runtimes whose
     // HostConfig predates dedicated world workers.
     println!("cargo:rustc-check-cfg=cfg(slither_host_world_threads)");
@@ -43,6 +44,10 @@ fn main() {
         })
     {
         println!("cargo:rustc-cfg=slither_runtime_radius");
+    }
+    println!("cargo:rustc-check-cfg=cfg(slither_spawn_config)");
+    if source.contains("\n    pub spawn: SpawnConfig,") {
+        println!("cargo:rustc-cfg=slither_spawn_config");
     }
     // The performance overlay copies this build script and one shared adapter
     // into both revisions. Select the runtime API at compile time, without a

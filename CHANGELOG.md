@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Breaking
+
+- World config replaces `spawnRadius` and `spawnRadiusMax` with
+  `spawn: { mode, minRadius, maxRadius }` (`SpawnConfig` and `SpawnMode` in
+  Rust, defaulting to `"mode": "official"`). Replace `"spawnRadius": r` with
+  `"spawn": {"mode": "circular", "minRadius": r}` (and optional `"maxRadius"`).
+- Geometric controller, C ABI and checkpoint contract IDs bump to
+  `slither-sim-json-v7`, `slither-sim-abi-v5` (`SLITHER_ABI_VERSION = 5`) and
+  `slither-sim-checkpoint-v4` for the `world.spawn` schema change;
+  `rulesRevision` stays `slither-sim-rules-v6`.
+
+### Added
+
+- `world.spawn.minRadius` and `world.spawn.maxRadius` now work in `"official"`
+  spawn mode to restrict all player and bot spawns to an inner disk or ring
+  (area-uniform, clamped to `liveRadius - 100`) while keeping normal
+  straight-body spawning and `center`/`follow` bots.
+
 ## [0.14.0](https://github.com/NikitaMGrimm/slither-sim/compare/v0.13.0...v0.14.0) - 2026-11-14
 
 ### Breaking

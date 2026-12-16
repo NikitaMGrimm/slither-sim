@@ -296,3 +296,51 @@ fn host_bots_tick_benchmark() {
         );
     }
 }
+
+#[test]
+fn host_official_spawn_bounds_apply_to_players_and_center_bots() {
+    let min_radius = 1_500.;
+    let max_radius = 3_500.;
+    let mut config = SimulationConfig {
+        agents: 26,
+        world: Config::official(1),
+        ..Default::default()
+    };
+    config.world.radius = 20_000.;
+    config.world.dynamic_radius = false;
+    config.world.size_to_population = false;
+    config.world.spawn.min_radius = Some(min_radius);
+    config.world.spawn.max_radius = Some(max_radius);
+    config.world.food_count = 0;
+    config.world.ambient_replenish_per_second = 0.;
+
+    let mut raw = RawSimulator::new(41, config, 26).unwrap();
+    bots(&mut raw, BotBehavior::Center);
+    raw.advance_ticks(12).unwrap();
+    let mut spawned = 0;
+    for slot in 1..26 {
+        let snake = &raw.backend.world.snakes()[slot];
+        if snake.alive {
+            spawned += 1;
+            let dist = snake.head.distance(Point::default());
+            // Center bots may have moved up to 12 ticks inward after spawning.
+            assert!(
+                dist <= max_radius + 50.,
+                "center bot {slot} spawned outside max_radius: {dist}"
+            );
+        }
+    }
+    assert!(spawned >= 15, "only {spawned} center bots spawned");
+
+    for _ in 0..20 {
+        assert!(raw.connect(0, PlayerAppearance::default()).unwrap());
+        let dist = raw.backend.world.snakes()[0]
+            .head
+            .distance(Point::default());
+        assert!(
+            (min_radius..=max_radius).contains(&dist),
+            "player spawned outside [{min_radius}, {max_radius}]: {dist}"
+        );
+        raw.disconnect(0).unwrap();
+    }
+}

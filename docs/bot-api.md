@@ -1,4 +1,4 @@
-# Geometric controller: slither-sim-json-v6
+# Geometric controller: slither-sim-json-v7
 
 Run `slither-sim serve` from a [release archive](../README.md#download-a-release)
 without Rust, or `cargo run --release --locked -- serve` from a checkout. One
@@ -8,8 +8,8 @@ process. Rust callers can use [in-process sessions](#in-process-sessions) or the
 library directly.
 
 ```json
-{"protocol":"slither-sim-json-v6","result":{}}
-{"protocol":"slither-sim-json-v6","error":{"code":11,"rule":null,"world":null,"slot":null,"field":null,"message":"Reset first"},"sessionEnded":false}
+{"protocol":"slither-sim-json-v7","result":{}}
+{"protocol":"slither-sim-json-v7","error":{"code":11,"rule":null,"world":null,"slot":null,"field":null,"message":"Reset first"},"sessionEnded":false}
 ```
 
 Check `protocol`. Requests, configs and actions reject unknown fields; response
@@ -63,7 +63,7 @@ one [frame](#frames) per world. `warnings` lists valid but unmeasured settings
 ([limits](configuration.md#limits)), such as `dt` outside the measured server
 loop; otherwise it is empty. `serve` also prints warnings to stderr.
 Snakes start on a deterministic ring halfway to the boundary, facing inward:
-a synthetic test setup. With `config.spawnRadius`, they instead lie and head
+a synthetic test setup. With `config.spawn.mode == "circular"`, they instead lie and head
 counterclockwise along that ring; with `config.minScore`, they start at its floor.
 
 Optional `placement` defaults to `{"kind":"testRing"}`. This checks containment
@@ -325,7 +325,7 @@ Before embedding:
 | `observe_selected(&mask)` | Shared-index batch observations, one result per slot. Unselected/dead slots are `None`; wrong mask length is an error. |
 | `body_is_clear(&body, clearance)` | Check all supplied edges against living snakes and the 60-unit arena margin; invalid input returns false. |
 | `respawn_body(slot, body, heading)` | Replace a dead slot using supplied geometry and reset per-life motion, boost, penalty, death-time and join-order state. With `minScore`, the body needs at least the floor's segments; at exactly that many, the life starts at the floor's mass. |
-| `spawn_body(head, heading)` | The configured new-life body and heading at `head`. With `spawnRadius`, its anchors lie along the circle through `head`, turning the way `heading` leans, heading along it; an error if that circle cannot hold them. Otherwise two straight segments behind `heading`. Check it with `body_is_clear`. |
+| `spawn_body(head, heading)` | The configured new-life body and heading at `head`. In circular spawn mode (`spawn.mode: "circular"`), its anchors lie along the circle through `head`, turning the way `heading` leans, heading along it; an error if that circle cannot hold them. Otherwise two straight segments behind `heading`. Check it with `body_is_clear`. |
 | `set_ambient_rate(attempts_per_second)` | Change initial-area refill rate while preserving fractional placement credit; seat-following scales it with live area. Zero discards pending credit and disables refill. |
 
 Supplied bodies are head-first, one anchor per segment, with 2–430 finite points.
@@ -402,7 +402,7 @@ Use `serde_json::to_vec(&world.checkpoint()?)` for exact core continuation;
 the current world. Export also validates the complete state. Load errors carry
 `UnsupportedCheckpoint` or `InvalidCheckpoint` causes and field locations.
 
-The envelope is `slither-sim-checkpoint-v3`, with
+The envelope is `slither-sim-checkpoint-v4`, with
 `rulesRevision: "slither-sim-rules-v6"`, producer provenance, today's flat Config
 and ordered slot/entity records, including food storage rows, their private
 birth-sequence identities and the next birth sequence. `config.radius` is the
@@ -411,8 +411,10 @@ initial radius and
 same validation as a new world's, and the live radius must equal `config.radius`
 until the dynamic controller, circular host admission or a recorded update
 could have moved it. Circular host admission may grow it before the first tick.
-Versions 1 and 2 are rejected. Version 1 stored the live radius in Config;
-version 2 lacks the birth identities required after unordered pickup removal.
+Versions 1, 2 and 3 are rejected. Version 1 stored the live radius in Config;
+version 2 lacks the birth identities required after unordered pickup removal;
+version 3 stored flat `spawnRadius`/`spawnRadiusMax` instead of `spawn` (retain
+a matching reader and artifact before cutover if continuing a v3 save).
 Rules v1/v2/v3/v4/v5 are rejected: seat-following, live circular pit/spawn scaling,
 pit-only food, constant-density arena sizing and unordered food rows change tick
 behavior. Nutrition and pickup events still use reverse birth order: each gain

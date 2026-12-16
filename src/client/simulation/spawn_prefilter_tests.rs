@@ -8,7 +8,7 @@ impl SimulatorBackend {
         slot: usize,
         waited: f64,
     ) -> Result<(Vec<Point>, f64), String> {
-        let circular = self.world.config().spawn_radius.is_some();
+        let circular = self.world.config().spawn.is_circular();
         let mut safety = None;
         let mut floor = None;
         let mut open: Option<(f64, Vec<Point>, f64)> = None;
@@ -108,7 +108,7 @@ impl SimulatorBackend {
 fn scene(seed: u32, gap: Option<f64>, floor: bool) -> SimulatorBackend {
     let mut world = crate::Config::battledome();
     world.dynamic_radius = false;
-    world.spawn_radius_max = None;
+    world.spawn.max_radius = None;
     world.food_count = 0;
     world.ambient_replenish_per_second = 0.;
     if !floor {
@@ -125,7 +125,7 @@ fn scene(seed: u32, gap: Option<f64>, floor: bool) -> SimulatorBackend {
     )
     .unwrap();
     if let Some(gap) = gap {
-        let radius = sim.backend.world.config().spawn_radius.unwrap() + gap;
+        let radius = sim.backend.world.config().spawn.circular_radius().unwrap() + gap;
         let body: Vec<_> = (0..=64)
             .map(|i| {
                 let angle = TAU * i as f64 / 64.;

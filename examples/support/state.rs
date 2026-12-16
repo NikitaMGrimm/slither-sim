@@ -63,7 +63,10 @@ fn project(value: Value) -> Result<Value, String> {
     if !matches!(
         format.as_str(),
         Some(
-            "slither-sim-checkpoint-v1" | "slither-sim-checkpoint-v2" | "slither-sim-checkpoint-v3"
+            "slither-sim-checkpoint-v1"
+                | "slither-sim-checkpoint-v2"
+                | "slither-sim-checkpoint-v3"
+                | "slither-sim-checkpoint-v4"
         )
     ) {
         return Err("Unknown checkpoint comparison format".into());
@@ -85,6 +88,31 @@ fn project(value: Value) -> Result<Value, String> {
             config.remove(key);
         }
     }
+    if let Some(spawn) = config.remove("spawn") {
+        let mut spawn = object(spawn)?;
+        let mode = take(&mut spawn, "mode")?;
+        let min = take(&mut spawn, "minRadius")?;
+        let max = take(&mut spawn, "maxRadius")?;
+        empty(&spawn)?;
+        if mode == Value::String("circular".into()) {
+            if min != Value::Null {
+                config.insert("spawnRadius".into(), min);
+            }
+            if max != Value::Null {
+                config.insert("spawnRadiusMax".into(), max);
+            }
+        } else if min != Value::Null || max != Value::Null {
+            let mut normalized = Map::new();
+            normalized.insert("mode".into(), mode);
+            if min != Value::Null {
+                normalized.insert("minRadius".into(), min);
+            }
+            if max != Value::Null {
+                normalized.insert("maxRadius".into(), max);
+            }
+            config.insert("spawn".into(), Value::Object(normalized));
+        }
+    }
     if config.get("foodOnlyInsidePit") == Some(&Value::Bool(false)) {
         config.remove("foodOnlyInsidePit");
     }
@@ -103,7 +131,10 @@ fn project(value: Value) -> Result<Value, String> {
         return Err("Flat runtime Config radius differs from checkpoint live radius".into());
     }
     let mut result = Map::new();
-    if format == "slither-sim-checkpoint-v3" {
+    if matches!(
+        format.as_str(),
+        Some("slither-sim-checkpoint-v3" | "slither-sim-checkpoint-v4")
+    ) {
         result.insert(
             "food_birth_order".into(),
             take(&mut state, "foodBirthOrder")?,

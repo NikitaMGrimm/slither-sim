@@ -516,7 +516,7 @@ impl SimulatorBackend {
     }
 
     fn spawn_pose_waited(&mut self, slot: usize, waited: f64) -> Result<(Vec<Point>, f64), String> {
-        let circular = self.world.config().spawn_radius.is_some();
+        let circular = self.world.config().spawn.is_circular();
         let mut safety: Option<spawn::Safety> = None;
         let mut floor = None;
         let mut open: Option<(f64, Vec<Point>, f64)> = None;

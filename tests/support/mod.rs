@@ -18,7 +18,11 @@ pub fn ring_slot(
 ) -> Result<usize, SimError> {
     assert!(count > 0 && index < count);
     let angle = index as f64 / count as f64 * std::f64::consts::TAU;
-    let (body, heading) = if let Some(distance) = world.config().spawn_radius {
+    #[cfg(slither_spawn_config)]
+    let circular = world.config().spawn.circular_radius();
+    #[cfg(not(slither_spawn_config))]
+    let circular = world.config().spawn_radius;
+    let (body, heading) = if let Some(distance) = circular {
         world.spawn_body(
             Point {
                 x: angle.cos() * distance,
@@ -52,6 +56,21 @@ pub fn ring_slot(
 pub fn reconfigure(world: &mut Simulator, config: Config) {
     let mut checkpoint = serde_json::to_value(world.checkpoint().unwrap()).unwrap();
     let mut resolved = serde_json::to_value(&config).unwrap();
+    #[cfg(slither_spawn_config)]
+    {
+        for key in ["pit", "killScoreSeconds", "minScore"] {
+            resolved
+                .as_object_mut()
+                .unwrap()
+                .entry(key)
+                .or_insert(serde_json::Value::Null);
+        }
+        let spawn = resolved["spawn"].as_object_mut().unwrap();
+        for key in ["minRadius", "maxRadius"] {
+            spawn.entry(key).or_insert(serde_json::Value::Null);
+        }
+    }
+    #[cfg(not(slither_spawn_config))]
     for key in [
         "pit",
         "spawnRadius",

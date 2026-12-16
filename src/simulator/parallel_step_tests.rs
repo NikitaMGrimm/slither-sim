@@ -118,7 +118,8 @@ fn rim_respawns(world: &mut Simulator, tick: usize) {
 
 /// Respawn dead slots in the Battledome band with clear floor-size bodies.
 fn band_respawns(world: &mut Simulator, tick: usize) {
-    let band = world.config.spawn_radius.unwrap() * world.config.circular_scale(world.radius());
+    let band =
+        world.config.spawn.circular_radius().unwrap() * world.config.circular_scale(world.radius());
     for slot in 0..world.snakes.len() {
         if world.snakes[slot].alive {
             continue;

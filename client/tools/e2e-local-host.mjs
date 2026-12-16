@@ -171,7 +171,7 @@ export async function runLocalHost(options) {
       bind: '127.0.0.1:0', seed: 7, players: { max: 1 }, bots: { count: options.battledome ?? 0, threads: 2 },
       simulation: {
         world: options.battledome ? { preset: 'battledome', vision: options.vision ?? 40000 } : { radius: 10000, dynamicRadius: false, sizeToPopulation: false,
-          spawnRadius: 3000, minScore: 400, foodCount: 0, ambientReplenishPerSecond: 0,
+          spawn: { mode: 'circular', minRadius: 3000 }, minScore: 400, foodCount: 0, ambientReplenishPerSecond: 0,
           prey: { count: 0 }, kiosk: { enabled: false } },
         leaderboardIntervalSeconds: 0.5, minimapIntervalSeconds: 0.5,
       },

@@ -501,7 +501,7 @@ impl HostConfig {
     fn bot_rules(&self, config: &SimulationConfig) -> Rules {
         Rules {
             owner_key: self.owner_key.is_some(),
-            circular: config.world.spawn_radius.is_some(),
+            circular: config.world.spawn.is_circular(),
         }
     }
 }
@@ -4109,7 +4109,7 @@ mod tests {
         let (mut simulation, gate, deliveries) = connected(LatencyConfig::default(), 0);
         let mut world = crate::Config::battledome();
         world.dynamic_radius = false;
-        world.spawn_radius_max = None;
+        world.spawn.max_radius = None;
         world.food_count = 0;
         world.ambient_replenish_per_second = 0.;
         simulation.world = RawSimulator::new(
@@ -4135,7 +4135,7 @@ mod tests {
 
     fn place_spawn_fence(simulation: &mut Simulation, gap: f64) {
         let world = simulation.world.fixture_world();
-        let radius = world.config().spawn_radius.unwrap() + gap;
+        let radius = world.config().spawn.circular_radius().unwrap() + gap;
         let body: Vec<_> = (0..=64)
             .map(|i| {
                 let angle = std::f64::consts::TAU * i as f64 / 64.;
@@ -4358,7 +4358,7 @@ mod tests {
     fn waiting_sockets_precede_bots_and_cancel_without_spawning() {
         let (mut simulation, gate, _deliveries) = connected(LatencyConfig::default(), 0);
         let mut world = crate::Config::sandbox();
-        world.spawn_radius = Some(400.);
+        world.spawn = crate::SpawnConfig::circular(400.);
         world.min_score = Some(400);
         world.food_count = 0;
         world.ambient_replenish_per_second = 0.;
@@ -4429,7 +4429,7 @@ mod tests {
     fn a_queued_bot_rejoin_retires_its_old_connection_before_waiting() {
         let (mut simulation, gate, _deliveries) = connected(LatencyConfig::default(), 0);
         let mut world = crate::Config::sandbox();
-        world.spawn_radius = Some(400.);
+        world.spawn = crate::SpawnConfig::circular(400.);
         world.min_score = Some(400);
         simulation.world = RawSimulator::new(
             7,
@@ -4654,7 +4654,7 @@ mod tests {
         config.world.food_count = 0;
         config.world.ambient_replenish_per_second = 0.;
         // Keep this presentation fixture within pit-marker food interest.
-        config.world.spawn_radius_max = None;
+        config.world.spawn.max_radius = None;
         let world = RawSimulator::new(7, config, 1).unwrap();
         let shared = shared(world.dt(), 1);
         let (commands, inbox) = mpsc::channel();

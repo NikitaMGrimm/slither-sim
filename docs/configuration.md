@@ -142,10 +142,11 @@ fit (for example, `size: 51, maxSize: 51.01`).
 | `ambientFood` | Defaults below | Ambient-food admission limit. |
 | `boostFood` | Defaults below | Boost-food admission limit. |
 | `pit` | `null` | `{"radius": r}`, `0 < r < radius`: a one-way inner boundary; entry allowed, exit lethal. Uses the head center's swept path; see [Battledome](#battledome). |
-| `spawnRadius` | `null` | Inner radius for circular newborn bodies, anchors 42 apart and tangent heading; uses the [circular admission policy](#battledome), with strict waiting. `null` keeps official admission and straight two-segment newborns. Body chords must clear the pit (`spawnRadius > hypot(pit.radius, 21)`), all spawn radii must stay more than 60 inside the wall, and the head-tail gap must exceed newborn diameter, including rounding error. |
-| `spawnRadiusMax` | `null` | Optional outer spawn radius, finite and at least `spawnRadius`; requires it. The host samples radius uniformly by area, angle and tangent direction uniformly. `null` keeps one circle. Deterministic `Placement::TestRing` initialization stays on the inner circle with arena containment checks and no neighbor admission checks, for synthetic tests. |
+| `spawn.mode` | `"official"` | `"official"`: straight two-segment newborns and official spawn admission. `"circular"`: curved newborn bodies, anchors 42 apart and tangent heading; uses the [circular admission policy](#battledome), with strict waiting. |
+| `spawn.minRadius` | `null` | Optional nonnegative finite inner spawn radius in `"official"` mode; required in `"circular"` mode, where body chords must clear the pit (`minRadius > hypot(pit.radius, 21)`), stay more than 60 inside the wall, and leave a head-tail gap wider than newborn diameter, including rounding error. Deterministic `Placement::TestRing` stays on this circle in `"circular"` mode. |
+| `spawn.maxRadius` | `null` | Optional positive finite outer spawn radius, at least `spawn.minRadius` when both are set. In `"official"` mode, setting `minRadius` and/or `maxRadius` samples radius uniformly by area within `[minRadius, maxRadius]` clamped to `liveRadius - 100` (omitting both keeps the observed official radial grid). In `"circular"` mode, samples uniformly by area across `[minRadius, maxRadius]` (with the same pit/wall/gap bounds) and `null` keeps one circle. |
 | `killScoreSeconds` | `null` | Positive finite rolling kill-score window, per slot across lives; `null` reads as 0. See [score semantics](#battledome). |
-| `minScore` | `null` | Permanent integer displayed-score floor, 10–18,436,960; requires `spawnRadius`. Converted to mass at world creation. The maximum is the score at the table's end, 430 segments; larger snakes display less, so growth could break a higher floor. See [floor behavior](#battledome). |
+| `minScore` | `null` | Permanent integer displayed-score floor, 10–18,436,960; requires `spawn.mode: "circular"`. Converted to mass at world creation. The maximum is the score at the table's end, 430 segments; larger snakes display less, so growth could break a higher floor. See [floor behavior](#battledome). |
 
 `radiusUpdates` overrides the model at each sample's tick. For recorded replay,
 set `dynamicRadius` false to prevent model changes between samples. The controller
@@ -267,7 +268,7 @@ floor and free boost at the floor are design choices. Other mechanics inherit
 | Outer wall | `radius: 3584`, `dynamicRadius: true` | Base size through 32 seats; grows above it using the seat controller described below |
 | Pit | Reference `pit.radius: 1784`; entry allowed, exit lethal | Scales with the live wall; the one-way rule is unchanged |
 | Size floor | `minScore: 400` | Permanent minimum size, including newborns |
-| Spawn band | Reference `spawnRadius: 2684`, `spawnRadiusMax: 3400` | Both radii scale with the wall; at base size the outer tangent leaves 2.12 s at maximum boost or 5.04 s at normal speed before the 60-unit wall margin |
+| Spawn band | Reference `spawn: { "mode": "circular", "minRadius": 2684, "maxRadius": 3400 }` | Both radii scale with the wall; at base size the outer tangent leaves 2.12 s at maximum boost or 5.04 s at normal speed before the 60-unit wall margin |
 | Spawn body | 26 anchors, 42 units apart along its own circle, tangent heading | 400-unit body clearance and the circular safety checks below; wait when sampled poses fail |
 | Kill score | `killScoreSeconds: 900` | +1 per credited kill for 15 minutes; retained across lives so death does not erase recent kills |
 | Death food | Full ordinary body budget, including floor-size snakes and pit deaths | Keep only scattered pellet positions strictly inside the live pit; outer-wall deaths still drop none |
@@ -302,7 +303,7 @@ usually much faster. See the
 [admission record](https://github.com/NikitaMGrimm/slither-sim/blob/main/research/battledome/2026-10-27-arena-playtest/REPORT.md).
 
 `dynamicRadius: false` keeps the 3,584-unit arena with the same admission tiers.
-Other worlds with `dynamicRadius`, `spawnRadius` and `minScore` use this capped
+Other worlds with `dynamicRadius`, `spawn.mode: "circular"` and `minScore` use this capped
 controller and proportional geometry; worlds missing any of them keep their
 geometry. The protocol radius check follows the normal seat target, with no
 queue allowance. Queue state remains outside core checkpoints.
@@ -368,7 +369,7 @@ The [local spawn study](https://github.com/NikitaMGrimm/slither-sim/blob/main/re
 records safety, waiting and load limits. Admission does not grant collision immunity
 or predict later turns. The host serves waiting sockets before background bots.
 
-In every world with `spawnRadius`, the strict tier requires the whole newborn
+In every world with `spawn.mode: "circular"`, the strict tier requires the whole newborn
 body to miss living heads' straight two-second paths by 600 units. Its head also
 keeps three seconds of normal travel plus contact margin from old bodies (about
 627 units at the floor). Inward and tangent departure segments cover three
@@ -642,7 +643,7 @@ measured range.
 | Host deadlines | upgrade 5 s, login 10 s, close 1 s | Connection lifecycle. |
 | Host catch-up | 8 ticks per poll, 0.25 s backlog | World time defers rather than bursts. |
 | Decoder retention | 4,096 snakes, 65,536 body points (4,096 per snake), 131,072 food | A broken server cannot grow received state without bound; dense worlds can reach these first. |
-| Spawn attempts | 64 draws per spawn; 4,096 cached candidates with `spawnRadius` | An exhausted search defers the spawn even if a clear pose exists. With `spawnRadius`, the joiner waits for a later search. |
+| Spawn attempts | 64 draws per spawn; 4,096 cached candidates with `spawn.mode: "circular"` | An exhausted search defers the spawn even if a clear pose exists. In circular mode, the joiner waits for a later search. |
 | Network read floor | 1 ms per decision | A bot behind its schedule still reads its socket. |
 
 ### Reading effective geometric rules

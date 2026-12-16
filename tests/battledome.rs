@@ -1,5 +1,5 @@
 //! The Battledome mode rules and the general settings behind them: `pit`,
-//! `spawnRadius`, `killScoreSeconds` and `minScore`. Worlds here are synthetic setups.
+//! `spawn`, `killScoreSeconds` and `minScore`. Worlds here are synthetic setups.
 mod support;
 use slither_sim::physics::{MAX_SEGMENTS, MassFloor, score};
 use slither_sim::{Action, Config, DeathReason, PitConfig, Point, Preset, Simulator, spawn};
@@ -216,7 +216,7 @@ fn respawning_clears_the_pit_state() {
 #[test]
 fn new_lives_start_on_the_configured_ring_outside_the_pit() {
     let config = Config::battledome();
-    let ring = config.spawn_radius.unwrap();
+    let ring = config.spawn.circular_radius().unwrap();
     assert_eq!(ring, (1784.0 + 3584.0) / 2.0);
     for unit in [0.0, 0.3, 0.999] {
         let radius = spawn::spawn_distance(&config, config.radius, unit);
@@ -244,7 +244,7 @@ fn new_lives_start_on_the_configured_ring_outside_the_pit() {
     }
     // Without a floor, a ring life is two segments along the ring.
     let mut config = Config::sandbox();
-    config.spawn_radius = Some(500.0);
+    config.spawn = slither_sim::SpawnConfig::circular(500.0);
     let world = Simulator::new(slither_sim::WorldOptions {
         seed: 1,
         config,
@@ -309,7 +309,7 @@ fn reconnect_on_the_old_rounding_sensitive_ring_preserves_a_living_slot() {
     world.ambient_replenish_per_second = 0.0;
     world.kiosk.enabled = false;
     world.min_score = Some(400);
-    world.spawn_radius = Some(174.2208260217339);
+    world.spawn = slither_sim::SpawnConfig::circular(174.2208260217339);
     world.validate().unwrap();
     let mut backend = SimulatorBackend::new(
         5,
@@ -331,12 +331,12 @@ fn reconnect_on_the_old_rounding_sensitive_ring_preserves_a_living_slot() {
 fn ring_validation_reserves_the_floor_body_diameter_at_closure() {
     let mut config = Config::sandbox();
     config.radius = 3000.0;
-    config.spawn_radius = Some(2869.0);
+    config.spawn = slither_sim::SpawnConfig::circular(2869.0);
     config.min_score = Some(18_436_960);
     assert!(config.validate().is_err());
     // The reported floor has a diameter of about 146, rather than 42.
     config.radius = 4000.0;
-    config.spawn_radius = Some(3000.0);
+    config.spawn = slither_sim::SpawnConfig::circular(3000.0);
     let world = Simulator::new(slither_sim::WorldOptions {
         seed: 1,
         config,
@@ -366,7 +366,7 @@ fn chord_radius(a: Point, b: Point) -> f64 {
 fn ring_validation_keeps_complete_body_chords_outside_the_pit() {
     let mut config = Config::sandbox();
     config.min_score = Some(400);
-    config.spawn_radius = Some(200.0);
+    config.spawn = slither_sim::SpawnConfig::circular(200.0);
     config.pit = Some(PitConfig { radius: 199.5 });
     assert!(config.validate().is_err());
     // Find the first accepted radius and check actual generated chords, not
@@ -374,14 +374,14 @@ fn ring_validation_keeps_complete_body_chords_outside_the_pit() {
     let (mut lower, mut upper) = (200.0, 201.0);
     for _ in 0..64 {
         let middle = (lower + upper) / 2.0;
-        config.spawn_radius = Some(middle);
+        config.spawn = slither_sim::SpawnConfig::circular(middle);
         if config.validate().is_ok() {
             upper = middle;
         } else {
             lower = middle;
         }
     }
-    config.spawn_radius = Some(upper);
+    config.spawn = slither_sim::SpawnConfig::circular(upper);
     let world = Simulator::new(slither_sim::WorldOptions {
         seed: 1,
         config,
@@ -412,14 +412,14 @@ fn the_smallest_validated_floor_rings_spawn_at_every_sampled_angle() {
         let (mut lower, mut upper) = (21.0, 15_000.0);
         for _ in 0..64 {
             let middle = (lower + upper) / 2.0;
-            config.spawn_radius = Some(middle);
+            config.spawn = slither_sim::SpawnConfig::circular(middle);
             if config.validate().is_ok() {
                 upper = middle;
             } else {
                 lower = middle;
             }
         }
-        config.spawn_radius = Some(upper);
+        config.spawn = slither_sim::SpawnConfig::circular(upper);
         let world = Simulator::new(slither_sim::WorldOptions {
             seed: 1,
             config,
@@ -454,7 +454,7 @@ fn the_largest_validated_floor_rings_spawn_at_every_sampled_angle() {
     config.ambient_replenish_per_second = 0.0;
     config.kiosk.enabled = false;
     config.radius = 1e15;
-    config.spawn_radius = Some(937_684_932_592_310.0);
+    config.spawn = slither_sim::SpawnConfig::circular(937_684_932_592_310.0);
     config.min_score = Some(10);
     assert!(config.validate().is_err(), "reviewer's upper-limit repro");
 
@@ -469,16 +469,16 @@ fn the_largest_validated_floor_rings_spawn_at_every_sampled_angle() {
             if middle == lower || middle == upper {
                 break;
             }
-            config.spawn_radius = Some(middle);
+            config.spawn = slither_sim::SpawnConfig::circular(middle);
             if config.validate().is_ok() {
                 lower = middle;
             } else {
                 upper = middle;
             }
         }
-        config.spawn_radius = Some(upper);
+        config.spawn = slither_sim::SpawnConfig::circular(upper);
         assert!(config.validate().is_err());
-        config.spawn_radius = Some(lower);
+        config.spawn = slither_sim::SpawnConfig::circular(lower);
         let world = Simulator::new(slither_sim::WorldOptions {
             seed: 1,
             config: config.clone(),
@@ -600,8 +600,7 @@ fn battledome_uses_official_ambient_density_and_runs_deterministically() {
         "foodOnlyInsidePit",
         "ambientReplenishPerSecond",
         "pit",
-        "spawnRadius",
-        "spawnRadiusMax",
+        "spawn",
         "killScoreSeconds",
         "minScore",
     ] {
@@ -661,7 +660,7 @@ fn presets_select_a_base_that_explicit_fields_override() {
     .unwrap();
     assert_eq!(custom.radius, 4000.0);
     assert_eq!(custom.pit, Some(PitConfig { radius: 1000.0 }));
-    assert_eq!(custom.spawn_radius, Config::battledome().spawn_radius);
+    assert_eq!(custom.spawn, Config::battledome().spawn);
     // Nested objects merge, so other kiosk fields keep the preset's values.
     assert!(!custom.kiosk.enabled);
     assert_eq!(
@@ -702,7 +701,7 @@ fn presets_select_a_base_that_explicit_fields_override() {
 fn mode_settings_reject_unreachable_rules() {
     let with = |change: fn(&mut Config)| {
         let mut config = Config::battledome();
-        config.spawn_radius_max = None;
+        config.spawn.max_radius = None;
         change(&mut config);
         config.validate()
     };
@@ -723,28 +722,28 @@ fn mode_settings_reject_unreachable_rules() {
             Constraint::NonFinite,
         ),
         (
-            |c| c.spawn_radius = Some(3584.0),
-            "spawnRadius",
+            |c| c.spawn.min_radius = Some(3584.0),
+            "spawn.minRadius",
             Constraint::OutsideArena,
         ),
         (
-            |c| c.spawn_radius = Some(3524.0),
-            "spawnRadius",
+            |c| c.spawn.min_radius = Some(3524.0),
+            "spawn.minRadius",
             Constraint::OutsideArena,
         ),
         (
-            |c| c.spawn_radius = Some(1784.0),
-            "spawnRadius",
+            |c| c.spawn.min_radius = Some(1784.0),
+            "spawn.minRadius",
             Constraint::OutsideArena,
         ),
         (
-            |c| c.spawn_radius = Some(-1.0),
-            "spawnRadius",
+            |c| c.spawn.min_radius = Some(-1.0),
+            "spawn.minRadius",
             Constraint::OutsideArena,
         ),
         (
-            |c| c.spawn_radius = Some(f64::NAN),
-            "spawnRadius",
+            |c| c.spawn.min_radius = Some(f64::NAN),
+            "spawn.minRadius",
             Constraint::NonFinite,
         ),
         (
@@ -778,17 +777,22 @@ fn mode_settings_reject_unreachable_rules() {
             Constraint::OutOfRange,
         ),
         (
-            |c| c.spawn_radius = None,
-            "spawnRadius",
+            |c| c.spawn = slither_sim::SpawnConfig::default(),
+            "spawn.mode",
+            Constraint::Missing,
+        ),
+        (
+            |c| c.spawn.min_radius = None,
+            "spawn.minRadius",
             Constraint::Missing,
         ),
         (
             |c| {
                 c.pit = None;
                 c.food_only_inside_pit = false;
-                c.spawn_radius = Some(150.0);
+                c.spawn.min_radius = Some(150.0);
             },
-            "spawnRadius",
+            "spawn.minRadius",
             Constraint::OutsideArena,
         ),
     ] {
@@ -807,8 +811,7 @@ fn mode_settings_reject_unreachable_rules() {
         config.min_score = Some(score);
         // A 429-segment body needs a longer ring than Battledome's.
         config.radius = 30_000.0;
-        config.spawn_radius = Some(15_000.0);
-        config.spawn_radius_max = None;
+        config.spawn = slither_sim::SpawnConfig::circular(15_000.0);
         config.validate().unwrap();
     }
     let mut config = Config::battledome();
@@ -829,22 +832,22 @@ fn mode_settings_reject_unreachable_rules() {
     with(|c| {
         c.pit = None;
         c.food_only_inside_pit = false;
-        c.spawn_radius = Some(180.0);
+        c.spawn.min_radius = Some(180.0);
     })
     .unwrap();
     with(|c| {
         c.pit = None;
         c.food_only_inside_pit = false;
         c.min_score = None;
-        c.spawn_radius = Some(22.0);
+        c.spawn.min_radius = Some(22.0);
     })
     .unwrap();
-    with(|c| c.spawn_radius = Some(3523.0)).unwrap();
+    with(|c| c.spawn.min_radius = Some(3523.0)).unwrap();
     assert!(
         Simulator::new(slither_sim::WorldOptions {
             seed: 1,
             config: Config {
-                spawn_radius: Some(1000.0),
+                spawn: slither_sim::SpawnConfig::circular(1000.0),
                 ..Config::sandbox()
             },
             population: slither_sim::InitialPopulation::Empty
@@ -857,12 +860,12 @@ fn mode_settings_reject_unreachable_rules() {
 fn spawn_bands_reject_unordered_and_impossible_geometry() {
     for outer in [2600., 3524., f64::INFINITY, f64::NAN] {
         let mut config = Config::battledome();
-        config.spawn_radius_max = Some(outer);
+        config.spawn.max_radius = Some(outer);
         assert!(config.validate().is_err(), "{outer}");
     }
     // An outer edge inside the wall margin names the outer setting.
     let mut config = Config::battledome();
-    config.spawn_radius_max = Some(3524.);
+    config.spawn.max_radius = Some(3524.);
     let error = config.validate().unwrap_err();
     assert_eq!(
         error.kind,
@@ -870,20 +873,63 @@ fn spawn_bands_reject_unordered_and_impossible_geometry() {
             rule: Constraint::OutsideArena
         }
     );
-    assert_eq!(error.field.as_deref(), Some("spawnRadiusMax"));
-    let mut config = Config::sandbox();
-    config.spawn_radius_max = Some(800.);
-    let error = config.validate().unwrap_err();
-    assert_eq!(
-        error.kind,
-        ErrorKind::InvalidConfig {
-            rule: Constraint::Missing
-        }
+    assert_eq!(error.field.as_deref(), Some("spawn.maxRadius"));
+
+    // Official mode accepts minRadius/maxRadius bounds without enabling circular mode.
+    let mut bounded = Config::sandbox();
+    bounded.spawn.max_radius = Some(800.);
+    bounded.validate().unwrap();
+    assert!(!bounded.spawn.is_circular());
+    assert!((spawn::spawn_distance(&bounded, 1000., 0.25) - 400.).abs() < 1e-9);
+    // Larger caps clamp cleanly to the 100-unit edge margin.
+    bounded.spawn.max_radius = Some(5000.);
+    bounded.validate().unwrap();
+    assert!((spawn::spawn_distance(&bounded, 1000., 0.999999) - 900.).abs() < 1e-2);
+    // Official rings sample uniformly by area over [minRadius, maxRadius].
+    bounded.spawn.min_radius = Some(300.);
+    bounded.spawn.max_radius = Some(500.);
+    bounded.validate().unwrap();
+    assert!((spawn::spawn_distance(&bounded, 1000., 0.0) - 300.).abs() < 1e-9);
+    assert!(
+        (spawn::spawn_distance(&bounded, 1000., 0.5)
+            - (0.5 * (300.0_f64.powi(2) + 500.0_f64.powi(2))).sqrt())
+        .abs()
+            < 1e-9
     );
-    assert_eq!(error.field.as_deref(), Some("spawnRadiusMax"));
+    for (min_r, max_r, field, rule) in [
+        (Some(-1.), None, "spawn.minRadius", Constraint::Negative),
+        (
+            Some(f64::NAN),
+            None,
+            "spawn.minRadius",
+            Constraint::NonFinite,
+        ),
+        (None, Some(0.), "spawn.maxRadius", Constraint::NonPositive),
+        (None, Some(-5.), "spawn.maxRadius", Constraint::NonPositive),
+        (
+            None,
+            Some(f64::INFINITY),
+            "spawn.maxRadius",
+            Constraint::NonFinite,
+        ),
+        (
+            Some(600.),
+            Some(500.),
+            "spawn.maxRadius",
+            Constraint::Ordering,
+        ),
+    ] {
+        let mut invalid = Config::sandbox();
+        invalid.spawn.min_radius = min_r;
+        invalid.spawn.max_radius = max_r;
+        let error = invalid.validate().unwrap_err();
+        assert_eq!(error.kind, ErrorKind::InvalidConfig { rule });
+        assert_eq!(error.field.as_deref(), Some(field));
+    }
+
     let config = Config::battledome();
     let tangent_seconds =
-        ((config.radius - 60.).powi(2) - config.spawn_radius_max.unwrap().powi(2)).sqrt()
+        ((config.radius - 60.).powi(2) - config.spawn.max_radius.unwrap().powi(2)).sqrt()
             / slither_sim::physics::BOOST_SPEED;
     assert!(tangent_seconds > 2.1);
     let normal_seconds =
@@ -904,15 +950,16 @@ fn serve_resets_accept_a_preset() {
         reply["result"]["config"],
         serde_json::to_value(expected).unwrap()
     );
-    let reply: serde_json::Value = serde_json::from_slice(
-        &session.request(br#"{"op":"reset","config":{"preset":"battledome","spawnRadius":100}}"#),
-    )
-    .unwrap();
+    let reply: serde_json::Value =
+        serde_json::from_slice(&session.request(
+            br#"{"op":"reset","config":{"preset":"battledome","spawn":{"minRadius":100}}}"#,
+        ))
+        .unwrap();
     assert!(
         reply["error"]["message"]
             .as_str()
             .unwrap()
-            .starts_with("spawnRadius must lie outside pit.radius")
+            .starts_with("spawn.minRadius must lie outside pit.radius")
     );
 }
 
@@ -996,7 +1043,7 @@ fn floor_world() -> Simulator {
     config.ambient_replenish_per_second = 0.0;
     config.kiosk.enabled = false;
     config.min_score = Some(400);
-    config.spawn_radius = Some(500.0);
+    config.spawn = slither_sim::SpawnConfig::circular(500.0);
     Simulator::new(slither_sim::WorldOptions {
         seed: 11,
         config,
@@ -1035,8 +1082,7 @@ fn growth_past_the_score_table_keeps_the_top_floor() {
     let high = *MassFloor::score_range().end();
     let mut config = floor_world().config().clone();
     config.radius = 30_000.0;
-    config.spawn_radius = Some(15_000.0);
-    config.spawn_radius_max = None;
+    config.spawn = slither_sim::SpawnConfig::circular(15_000.0);
     config.min_score = Some(high);
     let mut world = Simulator::new(slither_sim::WorldOptions {
         seed: 3,
@@ -1321,7 +1367,7 @@ fn death_food_excludes_the_floor_and_keeps_the_earned_fraction() {
     open.correct_mass(1, killer_body, floor.fam).unwrap();
     let mut config = open.config().clone();
     config.min_score = Some(400);
-    config.spawn_radius = Some(500.);
+    config.spawn = slither_sim::SpawnConfig::circular(500.);
     let mut floored = Simulator::from_scenario(
         7,
         config,
@@ -1400,7 +1446,7 @@ fn a_floor_size_body_collision_drops_nothing() {
     }
     let mut config = source.config().clone();
     config.min_score = Some(400);
-    config.spawn_radius = Some(500.);
+    config.spawn = slither_sim::SpawnConfig::circular(500.);
     let mut world = Simulator::from_scenario(
         7,
         config,

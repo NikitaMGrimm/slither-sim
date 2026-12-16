@@ -240,7 +240,7 @@ fn backends_validate_spawn_rings_against_the_sized_arena() {
         ..Default::default()
     };
     // Outside the 670-unit start, inside 670 * sqrt(40), about 4,237 units.
-    config.world.spawn_radius = Some(2000.);
+    config.world.spawn = crate::SpawnConfig::circular(2000.);
     config.validate().unwrap();
     let backend = SimulatorBackend::new(7, config.clone()).unwrap();
     assert_eq!(backend.world.config().radius, 670. * 40_f64.sqrt());
@@ -542,7 +542,7 @@ fn shrinking_food_cull(pit_only: bool) {
     if pit_only {
         config.world.radius = 2680.;
         config.world.size_to_population = false;
-        config.world.spawn_radius = Some(2000.);
+        config.world.spawn = crate::SpawnConfig::circular(2000.);
         config.world.min_score = Some(10);
         config.world.pit = Some(crate::PitConfig { radius: 1340. });
         config.world.food_only_inside_pit = true;
@@ -1002,7 +1002,7 @@ fn failed_ring_admission_preserves_the_existing_life() {
     world.ambient_replenish_per_second = 0.0;
     world.kiosk.enabled = false;
     world.min_score = Some(400);
-    world.spawn_radius = Some(174.2208260217339);
+    world.spawn = crate::SpawnConfig::circular(174.2208260217339);
     let mut backend = SimulatorBackend::new(
         5,
         SimulationConfig {
