@@ -71,8 +71,16 @@ impl EngineWorld {
         // Freezing the wall also freezes its grown pit and spawn band.
         // Disabling seat-following otherwise restores the small ring.
         config.pit.as_mut().unwrap().radius *= scale;
-        config.spawn.min_radius = config.spawn.min_radius.map(|r| r * scale);
-        config.spawn.max_radius = config.spawn.max_radius.map(|r| r * scale);
+        #[cfg(slither_spawn_config)]
+        {
+            config.spawn.min_radius = config.spawn.min_radius.map(|r| r * scale);
+            config.spawn.max_radius = config.spawn.max_radius.map(|r| r * scale);
+        }
+        #[cfg(not(slither_spawn_config))]
+        {
+            config.spawn_radius = config.spawn_radius.map(|r| r * scale);
+            config.spawn_radius_max = config.spawn_radius_max.map(|r| r * scale);
+        }
         config.radius = 11333.603134043473;
         config.food_count = (config.food_count as f64 * scale * scale) as usize;
         config.ambient_replenish_per_second *= scale * scale;

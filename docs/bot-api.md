@@ -411,8 +411,10 @@ initial radius and
 same validation as a new world's, and the live radius must equal `config.radius`
 until the dynamic controller, circular host admission or a recorded update
 could have moved it. Circular host admission may grow it before the first tick.
-Versions 1 and 2 are rejected. Version 1 stored the live radius in Config;
-version 2 lacks the birth identities required after unordered pickup removal.
+Versions 1, 2 and 3 are rejected. Version 1 stored the live radius in Config;
+version 2 lacks the birth identities required after unordered pickup removal;
+version 3 stored flat `spawnRadius`/`spawnRadiusMax` instead of `spawn` (retain
+a matching reader and artifact before cutover if continuing a v3 save).
 Rules v1/v2/v3/v4/v5 are rejected: seat-following, live circular pit/spawn scaling,
 pit-only food, constant-density arena sizing and unordered food rows change tick
 behavior. Nutrition and pickup events still use reverse birth order: each gain

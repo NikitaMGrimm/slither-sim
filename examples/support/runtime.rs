@@ -274,10 +274,35 @@ pub fn geometric_reply(
     if let Some(result) = value
         .get_mut("result")
         .and_then(serde_json::Value::as_object_mut)
-        && result.contains_key("snakes")
-        && let Some(radius) = result.remove("radius")
     {
-        result.get_mut("config").ok_or("Snapshot has no config")?["radius"] = radius;
+        if result.contains_key("snakes")
+            && let Some(radius) = result.remove("radius")
+        {
+            result.get_mut("config").ok_or("Snapshot has no config")?["radius"] = radius;
+        }
+        if let Some(config) = result
+            .get_mut("config")
+            .and_then(serde_json::Value::as_object_mut)
+            && let Some(spawn) = config
+                .get("spawn")
+                .and_then(serde_json::Value::as_object)
+                .cloned()
+        {
+            let mode = spawn.get("mode").and_then(serde_json::Value::as_str);
+            let min = spawn.get("minRadius").filter(|v| !v.is_null()).cloned();
+            let max = spawn.get("maxRadius").filter(|v| !v.is_null()).cloned();
+            if mode == Some("official") && min.is_none() && max.is_none() {
+                config.remove("spawn");
+            } else if mode == Some("circular") {
+                config.remove("spawn");
+                if let Some(min) = min {
+                    config.insert("spawnRadius".into(), min);
+                }
+                if let Some(max) = max {
+                    config.insert("spawnRadiusMax".into(), max);
+                }
+            }
+        }
     }
     serde_json::to_vec(&value).map_err(|e| e.to_string())
 }
