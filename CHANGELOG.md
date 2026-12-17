@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.15.0](https://github.com/NikitaMGrimm/slither-sim/compare/v0.14.0...v0.15.0) - 2026-12-16
+
 ### Breaking
 
 - World config replaces `spawnRadius` and `spawnRadiusMax` with
