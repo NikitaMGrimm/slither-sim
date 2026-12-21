@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.15.1](https://github.com/NikitaMGrimm/slither-sim/compare/v0.15.0...v0.15.1) - 2026-12-21
+
 ### Fixed
 
 - Raw servers now keep NTL custom tag IDs consistent between snake owners
