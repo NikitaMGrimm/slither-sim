@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- Raw servers now keep NTL custom tag IDs consistent between snake owners
+  and observers, including for snake IDs above 1023.
+
 ## [0.15.0](https://github.com/NikitaMGrimm/slither-sim/compare/v0.14.0...v0.15.0) - 2026-12-16
 
 ### Breaking
