@@ -95,7 +95,7 @@ pub(super) struct Connection {
     pub(super) record_version: u64,
     /// Score credit last sent for the connection's own snake.
     pub(super) credit: u8,
-    /// Opaque per-connection session ID, unique across slot reuse.
+    /// Opaque per-connection ID. See `session_id` for the reuse period.
     pub(super) session: u32,
     /// The client asked for its session ID; `session_pending` until it is sent.
     pub(super) session_requested: bool,
@@ -207,7 +207,7 @@ impl SimulatorBackend {
         let mut connection = Connection {
             open: true,
             rules_enabled: !self.slots[slot].remote,
-            session: session_id(self.connections, self.session_key),
+            session: session_id(self.connections, self.session_key, slot as u16),
             link: Link::connect(latency, &mut self.random),
             ..Default::default()
         };
@@ -545,13 +545,18 @@ impl ExactSizeIterator for FrameGroups<'_> {
     }
 }
 
-/// Bijective mix of a connection serial, so IDs stay distinct for 2^32
-/// connections without revealing their order. Opaque; it authenticates nothing.
-fn session_id(serial: u32, key: u32) -> u32 {
-    let mut x = (serial ^ key).wrapping_mul(0x9e37_79b1);
+/// NTL 9.79 replaces the upper six bits of the owner's snake ID with
+/// the low six bits of S for custom tags. Keep that key equal to the full
+/// appearance ID observers use, without sending them another player's S.
+/// Odd products and xor shifts permute the remaining 26 bits, so IDs stay
+/// distinct for 2^26 connections. They authenticate nothing.
+fn session_id(serial: u32, key: u32, snake_id: u16) -> u32 {
+    const MASK: u32 = (1 << 26) - 1;
+    let mut x = (serial ^ key).wrapping_mul(0x9e37_79b1) & MASK;
     x ^= x >> 16;
-    x = x.wrapping_mul(0x85eb_ca6b);
-    x ^ x >> 13
+    x = x.wrapping_mul(0x85eb_ca6b) & MASK;
+    x ^= x >> 13;
+    (x << 6) | u32::from(snake_id >> 10)
 }
 
 /// Stock transport grouping, shared by physical scheduling and presentation.
@@ -590,6 +595,15 @@ mod tests {
         Config,
         client::{LatencyConfig, SimulationConfig},
     };
+
+    #[test]
+    fn ntl_tag_key_matches_every_observer_snake_id() {
+        for id in 0..=u16::MAX {
+            let session = session_id(u32::from(id) + 1, 0x5e55_1d00, id);
+            let owner_key = ((session & 63) << 10) | u32::from(id & 1023);
+            assert_eq!(owner_key, u32::from(id));
+        }
+    }
 
     fn backend() -> SimulatorBackend {
         let mut config = SimulationConfig {

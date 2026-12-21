@@ -1249,6 +1249,11 @@ fn session_ids_and_leaderboards_follow_self_in_all_framing_modes() {
                         assert!(want_session, "unsolicited session identifier");
                         assert_eq!(packet.len(), 7);
                         assert_eq!(Some(u16::from_be_bytes([packet[1], packet[2]])), self_id);
+                        // NTL 9.79 rebuilds the owner's tag key from S. Observers
+                        // only see the snake ID from the full appearance.
+                        let id = self_id.unwrap();
+                        let tag_key = (u16::from(packet[6] & 63) << 10) | (id & 1023);
+                        assert_eq!(tag_key, id);
                         session = Some(u32::from_be_bytes(packet[3..7].try_into().unwrap()));
                     }
                     b'l' => {
