@@ -439,9 +439,24 @@ fn prey_grid_matches_full_scans_and_reuses_food_marks() {
     }
     prey[2].position.x = f64::NAN;
     prey[3].position.y = TAME.next_up();
+    // Exercise food summaries before the prey grid shrinks and reuses marks.
+    // Make both the first and last summary words active for observer zero.
+    let food = world.food();
+    let mut large_food: Vec<_> = food.iter().copied().cycle().take(262_145).collect();
+    for i in [1, 262_144] {
+        large_food[i].x = head.x;
+        large_food[i].y = head.y;
+    }
     let mut marks = Vec::new();
-    for vision in [world.config().vision, 0., TAME, TAME.next_up()] {
+    for (food, vision) in [
+        (food, world.config().vision),
+        (large_food.as_slice(), world.config().vision),
+        (food, 0.),
+        (food, TAME),
+        (food, TAME.next_up()),
+    ] {
         let w = VisibleState {
+            food,
             prey: &prey,
             vision,
             ..VisibleState::of(&world)
