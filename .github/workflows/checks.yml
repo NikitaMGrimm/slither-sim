@@ -82,13 +82,16 @@ jobs:
       - run: python3 tools/check.py lint wasm package
 
   test:
-    name: Rust (${{ matrix.os }}, ${{ matrix.toolchain }})
+    name: Rust (${{ matrix.platform.os }}, ${{ matrix.platform.toolchain }}, ${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.sim == 'true'
     strategy:
       fail-fast: false
       matrix:
-        include:
+        # Run every feature set on every platform. Keep the two latency builds
+        # together and the smaller default-feature checks with their build.
+        shard: [test-default, test-minimal, test-latency]
+        platform:
           - os: ubuntu-latest
             toolchain: stable
           - os: windows-latest
@@ -97,25 +100,26 @@ jobs:
             toolchain: stable
           - os: ubuntu-latest
             toolchain: '1.99.0'
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.platform.os }}
     # Before the optimized follow-scenario step (2026-11-07), passing runs took
     # 13 minutes on Linux and 17 on Windows; leave room for slow runners.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 20 }}
+    timeout-minutes: ${{ matrix.platform.os == 'windows-latest' && 30 || 20 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: ${{ matrix.toolchain }}
+          toolchain: ${{ matrix.platform.toolchain }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Run python tools/check.py test
+          # All shards restore the same dependencies. Only one writes the cache.
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 'test-default' }}
+      - name: Run Rust tests
         # Windows runners have no `cc` for the C header layout check.
         env:
           SLITHER_SIM_REQUIRE_CC: ${{ runner.os != 'Windows' && '1' || '' }}
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/check.py test
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/check.py ${{ matrix.shard }}
 
   tools:
     name: Tools (${{ matrix.os }})

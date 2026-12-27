@@ -13,7 +13,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 HOST_GROUPS = ("rust", "tools", "package")
 # `rust` is `lint` followed by `test`; CI runs the two parts as separate jobs.
-GROUPS = (*HOST_GROUPS, "lint", "test", "wasm")
+TEST_SHARDS = ("test-default", "test-minimal", "test-latency")
+GROUPS = (*HOST_GROUPS, "lint", "test", "wasm", *TEST_SHARDS)
 FIDELITY_HALVES = ("test_[a-d]*.py", "test_[!a-d]*.py")
 # Concurrent output is buffered, so a hung suite is stopped and its output shown
 # before CI's 15-minute job limit cancels the step.
@@ -51,24 +52,32 @@ def commands(group):
             clippy("--features", "frame-bench"),
         ]
     if group == "test":
+        return [command for shard in TEST_SHARDS for command in commands(shard)]
+    if group == "test-default":
         return [
             ["cargo", "test", "-p", "slither-protocol", "--all-targets", "--locked"],
             ["cargo", "test", "-p", "slither-protocol", "--doc", "--locked"],
             ["cargo", "test", "--all-targets", "--locked"],
-            ["cargo", "test", "--all-targets", "--no-default-features", "--locked"],
-            ["cargo", "test", "--all-targets", "--no-default-features", "--features", "bot", "--locked"],
-            ["cargo", "test", "--all-targets", "--no-default-features", "--features", "networking", "--locked"],
             ["cargo", "test", "--doc", "--locked"],
-            ["cargo", "test", "--doc", "--no-default-features", "--locked"],
             ["cargo", "test", "-p", "slither-sim-ffi", "--all-targets", "--locked"],
             # The Python crate has no Rust tests; this builds it with each
             # toolchain, including the 1.99 it declares.
             ["cargo", "check", "-p", "slither-sim-py", "--all-targets", "--locked"],
             ["cargo", "run", "--locked", "--example", "basic"],
             ["cargo", "test", "--locked", "--features", "perf-internals", "--example", "perf_baseline"],
+            ["cargo", "test", "--locked", "--lib", "--features", "frame-bench", "frame_bench"],
+        ]
+    if group == "test-minimal":
+        return [
+            ["cargo", "test", "--all-targets", "--no-default-features", "--locked"],
+            ["cargo", "test", "--all-targets", "--no-default-features", "--features", "bot", "--locked"],
+            ["cargo", "test", "--all-targets", "--no-default-features", "--features", "networking", "--locked"],
+            ["cargo", "test", "--doc", "--no-default-features", "--locked"],
+        ]
+    if group == "test-latency":
+        return [
             ["cargo", "test", "--all-targets", "--locked", "--no-default-features", "--features", "latency-rig"],
             ["cargo", "test", "--all-targets", "--locked", "--features", "latency-rig"],
-            ["cargo", "test", "--locked", "--lib", "--features", "frame-bench", "frame_bench"],
         ]
     if group == "tools":
         target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
@@ -214,12 +223,12 @@ def summarize(timings):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("groups", nargs="*", metavar="GROUP",
-                        help="rust (lint and test), tools, package, wasm, lint, test, or all (default)")
+                        help=f"{', '.join(GROUPS)}, or all (default)")
     parser.add_argument("--list", action="store_true", help="print commands without running them")
     args = parser.parse_args(argv)
     requested = args.groups or ["all"]
     if any(group not in (*GROUPS, "all") for group in requested):
-        parser.error("groups must be rust, tools, package, wasm, lint, test, or all")
+        parser.error(f"groups must be {', '.join(GROUPS)}, or all")
     environment = os.environ.copy()
     # Bounded defaults for shared machines; CI sets both to its runners' cores.
     environment.setdefault("CARGO_BUILD_JOBS", "2")
