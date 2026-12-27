@@ -442,6 +442,7 @@ static REGISTRATIONS: &[Registration] = &[
     Registration::Engine(EngineWorld::SpawnOverload, op(192, 4, Full)),
     Registration::Engine(EngineWorld::CollisionGrid, op(512, 2, Full)),
     Registration::Engine(EngineWorld::RawOfficial, op(576, 1, Full)),
+    Registration::Engine(EngineWorld::PreySight, op(20, 1, Full)),
     Registration::Engine(EngineWorld::PreyDecisions, op(14, 1, Full)),
     Registration::Engine(EngineWorld::PreyRefill, op(24, 1, Full)),
 ];

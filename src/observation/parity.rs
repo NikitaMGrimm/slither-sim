@@ -407,3 +407,71 @@ fn large_food_marks_keep_order_and_clear_summaries_across_resizes() {
         }
     }
 }
+
+#[test]
+fn prey_grid_matches_full_scans_and_reuses_food_marks() {
+    let mut world = Simulator::new(crate::WorldOptions {
+        seed: 7,
+        config: crate::Config {
+            radius: 50000.,
+            food_count: 6000,
+            prey: crate::PreyConfig {
+                count: 4097,
+                ..Default::default()
+            },
+            ..crate::Config::sandbox()
+        },
+        population: crate::InitialPopulation::Placed {
+            ids: (0..256).map(|i| i.to_string()).collect(),
+            placement: crate::Placement::TestRing,
+        },
+    })
+    .unwrap();
+    world.retire(1).unwrap();
+    let mut prey = world.prey().to_vec();
+    let head = world.snakes()[0].head;
+    let edge = Point {
+        x: head.x + world.config().vision,
+        y: head.y,
+    };
+    for i in [0, 63, 64, 4096] {
+        prey[i].position = edge;
+    }
+    prey[2].position.x = f64::NAN;
+    prey[3].position.y = TAME.next_up();
+    // Exercise food summaries before the prey grid shrinks and reuses marks.
+    // Make both the first and last summary words active for observer zero.
+    let food = world.food();
+    let mut large_food: Vec<_> = food.iter().copied().cycle().take(262_145).collect();
+    for i in [1, 262_144] {
+        large_food[i].x = head.x;
+        large_food[i].y = head.y;
+    }
+    let mut marks = Vec::new();
+    for (food, vision) in [
+        (food, world.config().vision),
+        (large_food.as_slice(), world.config().vision),
+        (food, 0.),
+        (food, TAME),
+        (food, TAME.next_up()),
+    ] {
+        let w = VisibleState {
+            food,
+            prey: &prey,
+            vision,
+            ..VisibleState::of(&world)
+        };
+        let observer = Observer::new(w, 255);
+        let tree = observer.snake_index(255);
+        for i in [0, 7, 138, 220, 0] {
+            let mut seen = Sighting::default();
+            observer
+                .visit(i, &mut marks, &mut seen, tree.as_ref())
+                .unwrap();
+            let expected = scan(w, i);
+            assert_eq!(seen.prey, expected.prey);
+            assert_eq!(seen.food, expected.food);
+            assert!(marks.iter().all(|&word| word == 0));
+        }
+    }
+}

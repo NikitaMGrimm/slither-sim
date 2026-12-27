@@ -8,6 +8,7 @@
   snakes and deferring fallback searches.
 - Reduce time spent validating food and body points in large checkpoints.
 - Reuse the pickup grid for prey flight decisions in large populations.
+- Index prey visibility in large observation batches.
 
 ## [0.15.1](https://github.com/NikitaMGrimm/slither-sim/compare/v0.15.0...v0.15.1) - 2026-12-21
 

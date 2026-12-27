@@ -48,8 +48,8 @@ fn tame(p: Point) -> bool {
     p.x.abs() <= TAME && p.y.abs() <= TAME
 }
 
-/// Food positions bucketed into square cells, contiguous per cell row.
-struct FoodGrid {
+/// Food or prey positions bucketed into square cells, contiguous per cell row.
+struct PointGrid {
     origin: Point,
     cell: f64,
     inv_cell: f64,
@@ -59,15 +59,15 @@ struct FoodGrid {
     starts: Vec<u32>,
     points: Vec<Point>,
     ids: Vec<u32>,
-    /// Food outside the tame range, including NaN, is tested by every observer.
+    /// Points outside the tame range, including NaN, is tested by every observer.
     outliers: Vec<u32>,
 }
-impl FoodGrid {
-    fn new(food: &[Food], vision: f64, observers: usize) -> Self {
+impl PointGrid {
+    fn new<T>(items: &[T], vision: f64, observers: usize, point: impl Fn(&T) -> Point) -> Self {
         let mut bounds: Option<Bounds> = None;
         let mut outliers = Vec::new();
-        for (i, f) in food.iter().enumerate() {
-            let p = f.point();
+        for (i, f) in items.iter().enumerate() {
+            let p = point(f);
             if tame(p) {
                 bounds.get_or_insert(Bounds::between(p, p)).include(p);
             } else {
@@ -75,7 +75,7 @@ impl FoodGrid {
             }
         }
         let bounds = bounds.unwrap_or(Bounds::between(Point::default(), Point::default()));
-        let placed = food.len() - outliers.len();
+        let placed = items.len() - outliers.len();
         let (width, height) = (bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y);
         let cap = (2 * placed + 16) as f64;
         let shape = |mut cell: f64| loop {
@@ -116,10 +116,10 @@ impl FoodGrid {
             ids: Vec::new(),
             outliers,
         };
-        let cells: Vec<u32> = food
+        let cells: Vec<u32> = items
             .iter()
             .map(|f| {
-                let p = f.point();
+                let p = point(f);
                 if tame(p) {
                     let c = grid.row(p.y) * cols + grid.col(p.x);
                     grid.starts[c + 1] += 1;
@@ -139,7 +139,7 @@ impl FoodGrid {
         for (i, &c) in cells.iter().enumerate() {
             if c != u32::MAX {
                 let slot = &mut next[c as usize];
-                grid.points[*slot as usize] = food[i].point();
+                grid.points[*slot as usize] = point(&items[i]);
                 grid.ids[*slot as usize] = i as u32;
                 *slot += 1;
             }
@@ -158,7 +158,8 @@ impl FoodGrid {
 
 struct Index {
     bodies: Vec<Bounds>,
-    food: Option<FoodGrid>,
+    food: Option<PointGrid>,
+    prey: Option<Box<PointGrid>>,
 }
 struct Observer<'a> {
     world: VisibleState<'a>,
@@ -186,7 +187,16 @@ impl<'a> Observer<'a> {
             food: (observers >= 8
                 && observers.saturating_mul(food) >= 1 << 15
                 && food < u32::MAX as usize)
-                .then(|| FoodGrid::new(world.food, world.vision, observers)),
+                .then(|| PointGrid::new(world.food, world.vision, observers, Food::point)),
+            // Ordinary worlds have few prey. Only build a second grid for
+            // large batches where each position would be scanned many times.
+            prey: (observers >= 128 && (4096..u32::MAX as usize).contains(&world.prey.len())).then(
+                || {
+                    Box::new(PointGrid::new(world.prey, world.vision, observers, |p| {
+                        p.position
+                    }))
+                },
+            ),
         });
         Self { world, index }
     }
@@ -398,9 +408,45 @@ impl<'a> Observer<'a> {
                 }
             }
         }
-        for (i, p) in w.prey.iter().enumerate() {
-            if visible(p.position) {
-                sink.prey(i);
+        if let Some((
+            Index {
+                prey: Some(grid), ..
+            },
+            b,
+        )) = query
+        {
+            // The food pass leaves marks zeroed. Reuse those words to emit
+            // visible prey in world order, including coincident positions.
+            marks.resize(w.prey.len().div_ceil(64), 0);
+            let mut mark = |i: u32| {
+                let i = i as usize;
+                if visible(w.prey[i].position) {
+                    marks[i / 64] |= 1 << (i % 64);
+                }
+            };
+            let (lo, hi) = (grid.col(b.min.x), grid.col(b.max.x));
+            for row in grid.row(b.min.y)..=grid.row(b.max.y) {
+                let start = row * grid.cols;
+                let span = grid.starts[start + lo] as usize..grid.starts[start + hi + 1] as usize;
+                for &i in &grid.ids[span] {
+                    mark(i);
+                }
+            }
+            for &i in &grid.outliers {
+                mark(i);
+            }
+            for (word, entry) in marks.iter_mut().enumerate() {
+                let mut bits = std::mem::take(entry);
+                while bits != 0 {
+                    sink.prey(word * 64 + bits.trailing_zeros() as usize);
+                    bits &= bits - 1;
+                }
+            }
+        } else {
+            for (i, p) in w.prey.iter().enumerate() {
+                if visible(p.position) {
+                    sink.prey(i);
+                }
             }
         }
         if SPATIAL && let (Some((Index { bodies, .. }, q)), Some(tree)) = (query, snakes) {
@@ -643,7 +689,13 @@ mod tests {
                 origin: None,
             })
             .collect();
-        assert_eq!(super::FoodGrid::new(&food, 1500.0, 8).cell, 750.0);
-        assert_eq!(super::FoodGrid::new(&food, 1500.0, 8192).cell, 187.5);
+        assert_eq!(
+            super::PointGrid::new(&food, 1500.0, 8, Food::point).cell,
+            750.0
+        );
+        assert_eq!(
+            super::PointGrid::new(&food, 1500.0, 8192, Food::point).cell,
+            187.5
+        );
     }
 }
