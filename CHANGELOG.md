@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.15.2](https://github.com/NikitaMGrimm/slither-sim/compare/v0.15.1...v0.15.2) - 2026-12-27
+
 - Large prey refills reuse the current tick’s live IDs to avoid scanning the
   entire population for each spawn.
 - Speed up large resets with admitted placement by indexing already placed
