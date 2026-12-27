@@ -401,6 +401,40 @@ fn full_schema_and_every_companion_are_required() {
 }
 
 #[test]
+fn validation_keeps_birth_error_order_and_indexed_paths() {
+    let mut incumbent = world();
+    let mut saved = value(&incumbent);
+    saved["state"]["nextFoodBirth"] = json!(u64::MAX);
+    for birth in [0, u64::MAX - 1, u64::MAX] {
+        let mut bad = saved.clone();
+        bad["state"]["foodBirthOrder"][0] = json!(birth);
+        bad["state"]["foodBirthOrder"][1] = json!(birth);
+        bad["state"]["foodBirthOrder"][2] = json!(u64::MAX);
+        let cause = rejects_atomic(&mut incumbent, &bad);
+        let rule = if birth == u64::MAX {
+            Constraint::OutOfRange
+        } else {
+            Constraint::Duplicate
+        };
+        assert_eq!(cause.kind, ErrorKind::InvalidCheckpoint { rule });
+        assert_eq!(cause.field.as_deref(), Some("state.foodBirthOrder"));
+    }
+    saved["state"]["food"][3]["size"] = json!(-1.);
+    let cause = rejects_atomic(&mut incumbent, &saved);
+    assert_eq!(cause.field.as_deref(), Some("state.food[3].size"));
+    assert_eq!(
+        json!(cause)["message"],
+        "Invalid checkpoint state.food[3].size: Negative"
+    );
+    saved["state"]["slots"][1]["snake"]["body"][1]["y"] = json!(1e155);
+    let cause = rejects_atomic(&mut incumbent, &saved);
+    assert_eq!(
+        cause.field.as_deref(),
+        Some("state.slots[1].snake.body[1].y")
+    );
+}
+
+#[test]
 fn malformed_state_versions_and_unknown_fields_reject_atomically() {
     let mut incumbent = world();
     let original = value(&incumbent);

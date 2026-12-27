@@ -304,6 +304,7 @@ struct ClientScenario {
 
 enum Registration {
     Admitted(Operation),
+    Checkpoint(Operation),
     Engine(EngineWorld, Operation),
     Legacy(Legacy, Operation),
     Scenario(Scenario),
@@ -321,6 +322,7 @@ static REGISTRATIONS: &[Registration] = &[
     Registration::Legacy(Legacy::Portable, op(5000, 32, Ci)),
     Registration::Legacy(Legacy::Protocol, op(5000, 32, Ci)),
     Registration::Admitted(op(6, 1, Full)),
+    Registration::Checkpoint(op(40, 1, Full)),
     Registration::Scenario(Scenario {
         id: "sandbox-16",
         world: World::Sandbox,
@@ -446,6 +448,7 @@ static REGISTRATIONS: &[Registration] = &[
 #[derive(Clone, Copy)]
 enum Driver {
     Admitted,
+    Checkpoint,
     Engine(EngineWorld),
     Legacy(Legacy),
     Scenario {
@@ -465,7 +468,7 @@ impl Driver {
             | Driver::Client(_)
             | Driver::SharedPolicy => "client",
             Driver::Socket(..) => "socket-host",
-            Driver::Legacy(_) | Driver::Admitted => "sandbox",
+            Driver::Legacy(_) | Driver::Admitted | Driver::Checkpoint => "sandbox",
             Driver::Scenario { scenario, .. } => scenario.world.mode(),
         }
     }
@@ -474,6 +477,7 @@ impl Driver {
         match self {
             Driver::Engine(world) => world.operation(),
             Driver::Admitted => "construct",
+            Driver::Checkpoint => "checkpoint",
             Driver::Legacy(case) => case.operation(),
             Driver::Scenario { bot: false, .. } => "step",
             Driver::Scenario { bot: true, .. } => "step+observe",
@@ -506,6 +510,9 @@ impl Driver {
     fn synthetic(self) -> Option<&'static str> {
         match self {
             Driver::Engine(world) => Some(world.synthetic()),
+            Driver::Checkpoint => {
+                Some("fixed 500-slot ring with 100000 ambient food attempts, no steps")
+            }
             Driver::Admitted => Some(
                 "fresh 8192-slot admitted population in a large fixed arena without food or prey",
             ),
@@ -526,6 +533,9 @@ impl Driver {
     fn definition(self) -> Result<Value, String> {
         Ok(match self {
             Driver::Engine(world) => world.definition(),
+            Driver::Checkpoint => {
+                json!({"config":checkpoint_config(), "agents":500, "placement":"testRing", "ids":"decimal slots", "seed":SEED})
+            }
             Driver::Admitted => json!({"config":admitted_config(), "agents":8192, "attempts":64,
                 "preferredClearance":600., "ids":"decimal slots", "seed":SEED}),
             Driver::Socket(clients, battledome) => json!({
@@ -608,6 +618,14 @@ fn catalog() -> Vec<Workload> {
     let mut workloads = Vec::new();
     for registration in REGISTRATIONS {
         match registration {
+            #[cfg(slither_private_state)]
+            Registration::Checkpoint(operation) => workloads.push(Workload {
+                name: "checkpoint-100k".into(),
+                driver: Driver::Checkpoint,
+                operation: *operation,
+            }),
+            #[cfg(not(slither_private_state))]
+            Registration::Checkpoint(_) => {}
             #[cfg(slither_private_state)]
             Registration::Admitted(operation) => workloads.push(Workload {
                 name: "admitted-8192".into(),
@@ -1090,6 +1108,65 @@ fn report(args: &Args, meter: Meter, operation: &str, details: Value) -> Value {
         report["forceViewSplit"] = json!(true);
     }
     report
+}
+
+fn checkpoint_config() -> Config {
+    pinned_config(
+        "checkpoint-100k",
+        Config {
+            radius: 50000.,
+            food_count: 100000,
+            ambient_replenish_per_second: 0.,
+            ..Config::sandbox()
+        },
+    )
+}
+
+#[cfg(slither_private_state)]
+fn run_checkpoint(args: &Args, out: &mut impl Write) -> Result<Value, String> {
+    use slither_sim::{InitialPopulation, Placement, WorldOptions};
+    if args.parallel {
+        return Err("checkpoint construction is serial".into());
+    }
+    let world = Simulator::new(WorldOptions {
+        seed: SEED,
+        config: checkpoint_config(),
+        population: InitialPopulation::Placed {
+            ids: (0..500).map(|i| i.to_string()).collect(),
+            placement: Placement::TestRing,
+        },
+    })
+    .map_err(|e| e.to_string())?;
+    let mut meter = Meter::default();
+    if args.trace {
+        line(
+            out,
+            json!({"kind":"initial","case":args.case,"definition":args.driver.definition()?, "snapshot":world_events(&world)?}),
+        )?;
+        line(out, json!({"kind":"warmed","ticks":0}))?;
+    }
+    for iteration in 0..args.iterations {
+        let checkpoint =
+            meter.operation(args.trace, || world.checkpoint().map_err(|e| e.to_string()))?;
+        if args.trace {
+            line(
+                out,
+                json!({"kind":"decision","iteration":iteration,"checkpoint":checkpoint}),
+            )?;
+        }
+    }
+    if args.trace {
+        line(
+            out,
+            json!({"kind":"end","case":args.case,"operations":args.iterations}),
+        )?;
+    }
+    Ok(report(
+        args,
+        meter,
+        args.driver.operation(),
+        json!({"food":world.food().len(), "living":world.living()}),
+    ))
 }
 
 fn admitted_config() -> Config {
@@ -2421,6 +2498,10 @@ fn run_case(args: &Args, out: &mut impl Write) -> Result<Value, String> {
     let cpu = host_load::cpu_seconds();
     let result = match args.driver {
         #[cfg(slither_private_state)]
+        Driver::Checkpoint => run_checkpoint(args, out)?,
+        #[cfg(not(slither_private_state))]
+        Driver::Checkpoint => return Err("checkpoint workload requires WorldOptions".into()),
+        #[cfg(slither_private_state)]
         Driver::Admitted => run_admitted(args, out)?,
         #[cfg(not(slither_private_state))]
         Driver::Admitted => return Err("admitted placement requires WorldOptions".into()),
@@ -2627,6 +2708,7 @@ mod tests {
                     assert!(scenario.clearance >= 0.0);
                 }
                 Registration::Admitted(_)
+                | Registration::Checkpoint(_)
                 | Registration::Engine(..)
                 | Registration::SharedPolicy(_)
                 | Registration::Socket(..) => {}

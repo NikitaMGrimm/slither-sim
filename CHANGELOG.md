@@ -6,6 +6,7 @@
   entire population for each spawn.
 - Speed up large resets with admitted placement by indexing already placed
   snakes and deferring fallback searches.
+- Reduce time spent validating food and body points in large checkpoints.
 
 ## [0.15.1](https://github.com/NikitaMGrimm/slither-sim/compare/v0.15.0...v0.15.1) - 2026-12-21
 

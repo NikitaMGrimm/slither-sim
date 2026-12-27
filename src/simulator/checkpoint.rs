@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
+    fmt::Display,
     mem::size_of,
 };
 
@@ -389,21 +390,21 @@ struct DeathRecord {
 fn invalid(rule: Constraint, field: impl Into<String>, message: impl Into<String>) -> SimError {
     SimError::new(ErrorKind::InvalidCheckpoint { rule }, message).at_field(field)
 }
-fn require(ok: bool, rule: Constraint, field: &str) -> Result<(), SimError> {
+fn require(ok: bool, rule: Constraint, field: &(impl Display + ?Sized)) -> Result<(), SimError> {
     if ok {
         Ok(())
     } else {
         Err(invalid(
             rule,
-            field,
+            field.to_string(),
             format!("Invalid checkpoint {field}: {rule:?}"),
         ))
     }
 }
-fn finite(value: f64, field: &str) -> Result<(), SimError> {
+fn finite(value: f64, field: &(impl Display + ?Sized)) -> Result<(), SimError> {
     require(value.is_finite(), Constraint::NonFinite, field)
 }
-fn nonnegative(value: f64, field: &str) -> Result<(), SimError> {
+fn nonnegative(value: f64, field: &(impl Display + ?Sized)) -> Result<(), SimError> {
     finite(value, field)?;
     require(value >= 0., Constraint::Negative, field)
 }
@@ -420,13 +421,13 @@ pub(super) const MAGNITUDE: f64 = 1e150;
 /// distances between such points stay finite.
 pub(super) const LIVING: f64 = 2. * MAGNITUDE;
 pub(super) const DEAD: f64 = LIVING + MAGNITUDE;
-fn bounded(value: f64, limit: f64, field: &str) -> Result<(), SimError> {
+fn bounded(value: f64, limit: f64, field: &(impl Display + ?Sized)) -> Result<(), SimError> {
     finite(value, field)?;
     require(value.abs() <= limit, Constraint::OutOfRange, field)
 }
-fn position(p: Position, limit: f64, field: &str) -> Result<(), SimError> {
-    bounded(p.x, limit, &format!("{field}.x"))?;
-    bounded(p.y, limit, &format!("{field}.y"))
+fn position(p: Position, limit: f64, field: &(impl Display + ?Sized)) -> Result<(), SimError> {
+    bounded(p.x, limit, &format_args!("{field}.x"))?;
+    bounded(p.y, limit, &format_args!("{field}.y"))
 }
 fn timestamp(value: f64, time: f64, field: &str) -> Result<(), SimError> {
     nonnegative(value, field)?;
@@ -900,26 +901,29 @@ impl State {
             Constraint::LengthMismatch,
             "state.foodBirthOrder",
         )?;
-        let mut births = HashSet::new();
+        // Fresh worlds have dense birth IDs. Bound the scratch space by live
+        // food, even when a restored world has a very large birth counter.
+        let mut seen = vec![false; self.food.len()];
+        let mut sparse = HashSet::new();
         for &birth in &self.food_birth_order {
             require(
                 birth < self.next_food_birth,
                 Constraint::OutOfRange,
                 "state.foodBirthOrder",
             )?;
-            require(
-                births.insert(birth),
-                Constraint::Duplicate,
-                "state.foodBirthOrder",
-            )?;
+            let unique = if birth < seen.len() as u64 {
+                !std::mem::replace(&mut seen[birth as usize], true)
+            } else {
+                sparse.insert(birth)
+            };
+            require(unique, Constraint::Duplicate, "state.foodBirthOrder")?;
         }
         for (i, food) in self.food.iter().enumerate() {
-            let path = format!("state.food[{i}]");
-            bounded(food.x, DEAD, &format!("{path}.x"))?;
-            bounded(food.y, DEAD, &format!("{path}.y"))?;
-            nonnegative(food.value, &format!("{path}.value"))?;
+            bounded(food.x, DEAD, &format_args!("state.food[{i}].x"))?;
+            bounded(food.y, DEAD, &format_args!("state.food[{i}].y"))?;
+            nonnegative(food.value, &format_args!("state.food[{i}].value"))?;
             if let Some(size) = food.size {
-                nonnegative(size, &format!("{path}.size"))?;
+                nonnegative(size, &format_args!("state.food[{i}].size"))?;
             }
         }
         let mut prey_ids = HashSet::new();
@@ -1154,7 +1158,7 @@ impl Slot {
         let limit = if s.alive { LIVING } else { DEAD };
         position(s.head, limit, "snake.head")?;
         for (i, &p) in s.body.iter().enumerate() {
-            position(p, limit, &format!("snake.body[{i}]"))?;
+            position(p, limit, &format_args!("snake.body[{i}]"))?;
         }
         bounded(s.heading, MAGNITUDE, "snake.heading")?;
         nonnegative(s.speed, "snake.speed")?;

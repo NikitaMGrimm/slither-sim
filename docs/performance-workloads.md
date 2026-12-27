@@ -111,6 +111,13 @@ Sandbox, official and Battledome registrations expand into `<id>-step` (one
 buffer through `observe_all_into`). When `perf_compare --base` targets an older
 API without it, the harness falls back to `observe_all`.
 
+## Large checkpoints
+
+`checkpoint-100k` (`full`) times 40 validated, owned checkpoints of a fresh
+500-slot sandbox ring with radius 50,000 and 100,000 ambient food attempts.
+The full trace includes the initial world and one returned checkpoint. World
+construction, JSON encoding and restore are outside the timed operation.
+
 ## Admitted population startup
 
 `admitted-8192` (`full`) times six fresh `Simulator::new` calls using
