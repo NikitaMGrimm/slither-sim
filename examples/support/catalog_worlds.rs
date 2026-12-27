@@ -8,6 +8,7 @@ pub(super) enum EngineWorld {
     RawOfficial,
     PreyRefill,
     PreyDecisions,
+    PreySight,
 }
 
 impl EngineWorld {
@@ -18,6 +19,9 @@ impl EngineWorld {
         16
     }
     pub(super) fn name(self) -> &'static str {
+        if matches!(self, Self::PreySight) {
+            return "engine-prey-sight-2048";
+        }
         if matches!(self, Self::PreyDecisions) {
             return "engine-prey-decisions-8192";
         }
@@ -38,13 +42,16 @@ impl EngineWorld {
         }
         if matches!(
             self,
-            Self::CollisionGrid | Self::PreyRefill | Self::PreyDecisions
+            Self::CollisionGrid | Self::PreyRefill | Self::PreyDecisions | Self::PreySight
         ) {
             return "sandbox";
         }
         "battledome"
     }
     pub(super) fn operation(self) -> &'static str {
+        if matches!(self, Self::PreySight) {
+            return "observe";
+        }
         if matches!(self, Self::RawOfficial) {
             return "raw-tick";
         }
@@ -57,6 +64,9 @@ impl EngineWorld {
         "admission-searches+raw-tick"
     }
     pub(super) fn synthetic(self) -> &'static str {
+        if matches!(self, Self::PreySight) {
+            return "batch observations of 2048 ring snakes with 32768 roaming prey in a fixed sandbox";
+        }
         if matches!(self, Self::PreyDecisions) {
             return "first tick with 8192 roaming prey and 8192 ring snakes, heading zero and no boost";
         }
@@ -72,6 +82,14 @@ impl EngineWorld {
         "study-derived 318-snake geometry at time zero; fresh ambient ecology; constant boost; frozen refused/successful search seeds; no live-capacity claim"
     }
     pub(super) fn config(self) -> Config {
+        if matches!(self, Self::PreySight) {
+            let mut config = Config::sandbox();
+            config.radius = 100000.;
+            config.food_count = 0;
+            config.ambient_replenish_per_second = 0.;
+            config.prey.count = 32768;
+            return pinned_config(self.name(), config);
+        }
         if matches!(self, Self::PreyDecisions) {
             let mut config = Config::sandbox();
             config.radius = 100000.;
@@ -126,6 +144,10 @@ impl EngineWorld {
         pinned_config(self.name(), config)
     }
     pub(super) fn definition(self) -> Value {
+        if matches!(self, Self::PreySight) {
+            return json!({"version":1,"config":self.config(), "construction":self.synthetic(),
+                "warmupBatches":1, "trace":"initial state, events and all observations"});
+        }
         if matches!(self, Self::PreyRefill | Self::PreyDecisions) {
             return json!({"version":1, "config":self.config(), "construction":self.synthetic(),
                 "epochTicks":1, "warmupTicks":0, "trace":"initial and final state and events"});
@@ -165,6 +187,9 @@ pub(super) fn run(args: &Args, world: EngineWorld, out: &mut impl Write) -> Resu
     use crate::catalog_backend::Fixture;
     if args.parallel {
         return Err("simulation-thread rows are serial".into());
+    }
+    if matches!(world, EngineWorld::PreySight) {
+        return prey_sight(args, world, out);
     }
     if matches!(world, EngineWorld::RawOfficial) {
         return catalog_raw::run(args, world, out);
@@ -321,5 +346,43 @@ fn prey_tick(args: &Args, kind: EngineWorld, out: &mut impl Write) -> Result<Val
         kind.operation(),
         json!({"preyPerTick":config.prey.count,
         "profile":if args.profile {Some(profile)} else {None}}),
+    ))
+}
+
+#[cfg(feature = "perf-internals")]
+fn prey_sight(args: &Args, kind: EngineWorld, out: &mut impl Write) -> Result<Value, String> {
+    let world = runtime::ring(SEED, kind.config(), 2048)?;
+    let mut observations = world.observe_all();
+    let mut meter = Meter::default();
+    if args.trace {
+        line(
+            out,
+            json!({"kind":"initial","case":args.case,"snapshot":world_events(&world)?}),
+        )?;
+        line(out, json!({"kind":"warmed","ticks":0}))?;
+    }
+    for iteration in 0..args.iterations {
+        meter.operation(args.trace, || {
+            world.observe_all_into(&mut observations);
+            Ok(())
+        })?;
+        if args.trace {
+            line(
+                out,
+                json!({"kind":"decision","iteration":iteration,"observations":observations}),
+            )?;
+        }
+    }
+    if args.trace {
+        line(
+            out,
+            json!({"kind":"end","case":args.case,"operations":args.iterations}),
+        )?;
+    }
+    Ok(report(
+        args,
+        meter,
+        kind.operation(),
+        json!({"living":world.living(),"prey":world.prey().len()}),
     ))
 }

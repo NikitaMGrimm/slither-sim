@@ -226,6 +226,14 @@ cargo test --release --locked --features perf-internals --example perf_baseline 
 
 The row measures engine cost in a prescribed synthetic world, not live capacity.
 
+## Prey visibility
+
+`engine-prey-sight-2048` (`full`, `perf-internals`) measures 20 calls to
+`observe_all_into` on a fixed 2,048-snake ring with 32,768 prey, radius
+100,000 and no food. One untimed observation batch supplies reusable output
+buffers. Each operation includes building all spatial indexes. The trace
+contains the initial world, events and one complete observation batch.
+
 ## Synchronized prey decisions
 
 `engine-prey-decisions-8192` (`full`, `perf-internals`) measures the first
