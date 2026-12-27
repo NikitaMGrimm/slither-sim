@@ -482,7 +482,7 @@ fn typed_steps_match_json_steps() {
                 let heading: Vec<_> = (0..agents)
                     .map(|s| {
                         (frame.views.me[s] != transport::NONE)
-                            .then(|| (s as f64 * 0.7 + w as f64 * 0.3 + t as f64 * 0.05) % 6.0)
+                            .then_some((s as f64 * 0.7 + w as f64 * 0.3 + t as f64 * 0.05) % 6.0)
                     })
                     .collect();
                 let boost: Vec<_> = (0..agents).map(|s| (s + t + w) % 3 == 0).collect();
