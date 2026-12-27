@@ -438,6 +438,7 @@ static REGISTRATIONS: &[Registration] = &[
     Registration::Engine(EngineWorld::SpawnOverload, op(192, 4, Full)),
     Registration::Engine(EngineWorld::CollisionGrid, op(512, 2, Full)),
     Registration::Engine(EngineWorld::RawOfficial, op(576, 1, Full)),
+    Registration::Engine(EngineWorld::PreyRefill, op(24, 1, Full)),
 ];
 
 #[derive(Clone, Copy)]
@@ -483,7 +484,7 @@ impl Driver {
             self,
             Driver::Legacy(Legacy::StepDefault | Legacy::StepFood | Legacy::StepBody)
                 | Driver::Scenario { .. }
-                | Driver::Engine(EngineWorld::CollisionGrid)
+                | Driver::Engine(EngineWorld::CollisionGrid | EngineWorld::PreyRefill)
         )
     }
 

@@ -2390,13 +2390,6 @@ impl Simulator {
         }
     }
 
-    fn spawn_prey(&mut self) {
-        while self.prey.iter().any(|prey| prey.id == self.next_prey_id) {
-            self.next_prey_id = self.next_prey_id.wrapping_add(1);
-        }
-        self.push_prey();
-    }
-
     /// Spawn a prey with `next_prey_id`, which the caller has made unique.
     fn push_prey(&mut self) {
         let angle = self.prey_random.next() * TAU;
@@ -2777,6 +2770,8 @@ impl Simulator {
             }
             .map(|(i, _)| i);
             if let Some(i) = eater {
+                // A captured ID is immediately available to this tick's refill.
+                live_ids.remove(&prey.id);
                 self.prey_decision_times.remove(&prey.id);
                 self.prey_outward.remove(&prey.id);
                 if let Some(events) = &mut self.pickup_events {
@@ -2806,7 +2801,13 @@ impl Simulator {
                     break;
                 }
                 self.prey_clock -= self.config.prey.respawn_seconds;
-                self.spawn_prey();
+                // The cursor advances once per occupied or assigned ID. Even
+                // across u64 wrap it cannot revisit a new ID within this batch:
+                // the entire population fits in one Vec<Prey>. See tests/prey.rs.
+                while live_ids.contains(&self.next_prey_id) {
+                    self.next_prey_id = self.next_prey_id.wrapping_add(1);
+                }
+                self.push_prey();
             }
             if self.prey.len() >= target {
                 self.prey_clock = 0.0;

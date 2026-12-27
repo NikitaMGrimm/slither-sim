@@ -901,6 +901,36 @@ fn refill_consumes_all_due_intervals_and_discards_credit_at_target() {
 }
 
 #[test]
+fn refill_skips_survivors_and_reuses_a_caught_id_across_wraparound() {
+    let mut w = world();
+    let mut config = w.config().clone();
+    config.prey.count = 5;
+    config.prey.respawn_seconds = config.dt / 8.;
+    support::reconfigure(&mut w, config);
+    for (id, x) in [(0, 43.), (1, 600.), (u64::MAX, 700.)] {
+        w.insert_prey(ReplayPrey {
+            prey: Prey {
+                id,
+                ..entity(x, 0.)
+            },
+            mode: PreyMode::Roaming,
+        })
+        .unwrap();
+    }
+    let mut checkpoint = serde_json::to_value(w.checkpoint().unwrap()).unwrap();
+    checkpoint["state"]["nextPreyId"] = u64::MAX.into();
+    w.restore(
+        &serde_json::to_vec(&checkpoint).unwrap(),
+        Default::default(),
+    )
+    .unwrap();
+    w.step(&[Some(Action::default())]).unwrap();
+    let ids: Vec<_> = w.prey().iter().map(|prey| prey.id).collect();
+    assert_eq!(ids, [1, u64::MAX, 0, 2, 3]);
+    w.checkpoint().unwrap();
+}
+
+#[test]
 fn refill_waits_a_full_interval_after_the_catch_tick() {
     let mut w = world();
     {
