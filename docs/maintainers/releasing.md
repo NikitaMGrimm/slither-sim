@@ -115,7 +115,8 @@ Scheduling promises no release frequency and unchanged packages produce none.
 Bot pushes do not start ordinary push workflows with `GITHUB_TOKEN`. Bot PRs
 start approval-required runs. After verifying that the release bot's branch
 contains current main plus release metadata, preparation approves Checks and
-PR comparison separately for that PR and head. Only Checks gates the merge.
+PR comparison separately for that PR and head. Comparison lookup and
+approval errors are logged. Only Checks gates the merge.
 This starts the real protected PR checks; a separate dispatched
 branch run does not satisfy that gate. After the protected merge, the publisher
 tags the selected commit and explicitly

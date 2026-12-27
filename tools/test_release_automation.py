@@ -204,6 +204,26 @@ class AutomationTests(unittest.TestCase):
                     automation.ensure_pr_checks(self.pr)
                 approve.assert_not_called()
 
+    def test_comparison_errors_are_advisory_but_never_approve_an_unverified_run(self):
+        self.ci_setup()
+        failed = subprocess.CalledProcessError(1, ["gh"])
+        pending = '[{"databaseId":43,"conclusion":"action_required"}]'
+        valid = {"event": "pull_request", "head_sha": self.pr["head"]["sha"],
+                 "pull_requests": [{"number": self.pr["number"]}]}
+        for lookup, run, attempts in ((failed, valid, 0), (pending, {**valid, "head_sha": "other"}, 0),
+                                      (pending, valid, 1)):
+            with self.subTest(lookup=lookup, run=run), \
+                    patch.object(subprocess, "check_output", side_effect=['[{"conclusion":"success"}]', lookup]), \
+                    patch.object(release, "github", return_value=run), \
+                    patch.object(subprocess, "run", side_effect=failed) as approve, \
+                    patch.object(automation.sys, "stderr") as log:
+                automation.ensure_pr_checks(self.pr)
+                self.assertEqual(approve.call_count, attempts)
+                self.assertIn("PR comparison", str(log.write.call_args_list))
+        with patch.object(subprocess, "check_output", side_effect=failed), \
+                self.assertRaises(subprocess.CalledProcessError):
+            automation.ensure_pr_checks(self.pr)
+
     def test_ci_appearance_wait_is_bounded(self):
         self.ci_setup()
         for replies, waits, timed_out in ((["[]", '[{"conclusion":""}]', '[{"conclusion":""}]'], 1, False),

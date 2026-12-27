@@ -319,7 +319,12 @@ def ensure_pr_checks(pr):
     # Cargo.lock is always part of release metadata, so both workflows fire.
     # Approval is per run, even when both were triggered by the same bot push.
     approve_pr_workflow(pr, "checks.yml")
-    approve_pr_workflow(pr, "pr-report.yml")
+    try:
+        approve_pr_workflow(pr, "pr-report.yml")
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
+        # Comparison is advisory. Keep its identity checks strict without
+        # turning a failed lookup or approval into another release gate.
+        print(f"Could not start PR comparison: {error}", file=sys.stderr)
 
 
 def approve_pr_workflow(pr, workflow):
