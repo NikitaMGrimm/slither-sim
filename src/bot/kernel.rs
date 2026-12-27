@@ -1217,8 +1217,11 @@ impl Me {
         let distance = p.distance(self.head);
         let angle = wrap(toward(self.head, p) - self.heading).abs();
         let radius = self.speed / self.turn;
-        (distance >= orbit_factor * radius * angle.sin())
-            .then(|| distance / self.speed + angle / self.turn)
+        if distance >= orbit_factor * radius * angle.sin() {
+            Some(distance / self.speed + angle / self.turn)
+        } else {
+            None
+        }
     }
 }
 
@@ -3171,6 +3174,18 @@ mod tests {
             };
             assert_eq!(rim_kills(&arena, moved, heading, segments), dies);
         }
+    }
+
+    #[test]
+    fn reach_includes_the_turning_circle_boundary() {
+        let me = Me::new(&lone().me);
+        let radius = me.speed / me.turn;
+        let sideways = |y| me.reach(Point { x: 0., y }, 1.);
+        assert_eq!(sideways(radius.next_down()), None);
+        assert_eq!(
+            sideways(radius),
+            Some(radius / me.speed + std::f64::consts::FRAC_PI_2 / me.turn)
+        );
     }
 
     #[test]
