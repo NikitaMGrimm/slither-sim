@@ -111,6 +111,15 @@ Sandbox, official and Battledome registrations expand into `<id>-step` (one
 buffer through `observe_all_into`). When `perf_compare --base` targets an older
 API without it, the harness falls back to `observe_all`.
 
+## Admitted population startup
+
+`admitted-8192` (`full`) times six fresh `Simulator::new` calls using
+`Placement::Admitted` with 64 attempts and 600 units of preferred clearance.
+Each synthetic seed-7 reset places 8,192 living snakes in a fixed 100,000-unit
+arena without food or prey. Preparing ID strings and dropping each world are
+outside timing. The trace retains the inputs and complete resulting state of
+one reset. This is separate from ongoing host admission and the default test ring.
+
 ## Raw official recipients
 
 `engine-raw-official-500` is an optional `full` row requiring `perf-internals`.

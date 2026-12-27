@@ -181,6 +181,48 @@ fn food(food: &Food) -> Result<(), SimError> {
     Ok(())
 }
 
+/// Construction only. Earlier lives do not move while later slots are placed.
+/// Index a frozen prefix and scan the short tail appended since the last build.
+#[derive(Default)]
+struct PlacementIndex {
+    prefix: Option<(usize, BoundsIndex)>,
+    candidates: Vec<u32>,
+}
+
+impl PlacementIndex {
+    fn refresh(&mut self, world: &Simulator) {
+        let n = world.snakes.len();
+        // Bound both the rebuild frequency and the grid's u32 entry counts
+        // (at most 16 x 16 entries per box). A longer tail is always safe.
+        if n != 0 && n.is_multiple_of(256) && n <= 1 << 20 {
+            self.prefix = world
+                .spawn_bounds()
+                .iter()
+                .copied()
+                .collect::<Option<Vec<_>>>()
+                .map(|boxes| (n, BoundsIndex::new(&boxes)));
+        }
+    }
+
+    fn clear(&mut self, world: &Simulator, body: &[Point], clearance: f64) -> bool {
+        // Use the same one-unit slack as line_is_clear, with the largest
+        // possible contact width. Unindexable queries keep the full scan.
+        let reach = (collision_distance(MAX_SEGMENTS, body.len()) + 40.).max(clearance) + 1.;
+        if let Some((n, index)) = &self.prefix
+            && let Some(query) = super::spawn_bounds::bounds(body.iter().copied())
+            && index.candidates(query, reach, &mut self.candidates)
+        {
+            let slots = self
+                .candidates
+                .iter()
+                .map(|&i| i as usize)
+                .chain(*n..world.snakes.len());
+            return world.line_is_clear_among(body, body.len(), clearance, slots);
+        }
+        world.body_is_clear(body, clearance)
+    }
+}
+
 impl Simulator {
     pub fn new(options: WorldOptions) -> Result<Self, SimError> {
         let WorldOptions {
@@ -217,6 +259,7 @@ impl Simulator {
         // Domain-separated LCG, independent of the food and prey streams. This
         // stream belongs only to construction; callers own later admission.
         let mut random = Random(seed ^ 0x706c_6163); // "plac"
+        let mut index = PlacementIndex::default();
         for (slot, id) in ids.into_iter().enumerate() {
             match placement {
                 None => {
@@ -229,30 +272,25 @@ impl Simulator {
                     attempts,
                     preferred_clearance,
                 }) => {
-                    let mut best = None;
-                    let mut margin = 0.0;
-                    for _ in 0..attempts.get() {
-                        let angle = random.next() * TAU;
-                        let distance = crate::spawn::spawn_distance(
-                            &world.config,
-                            world.radius(),
-                            random.next(),
-                        );
-                        let heading = random.next() * TAU;
-                        let head = Point {
-                            x: angle.cos() * distance,
-                            y: angle.sin() * distance,
-                        };
-                        let Ok((body, heading)) = world.spawn_body(head, heading) else {
-                            continue;
-                        };
-                        if world.body_is_clear(&body, preferred_clearance) {
-                            best = Some((body, heading));
-                            break;
-                        }
-                        if let Some(candidate) = world.spawn_margin(&body).filter(|&m| m > margin) {
-                            margin = candidate;
-                            best = Some((body, heading));
+                    index.refresh(&world);
+                    let mut fallback = random.clone();
+                    let mut best = (0..attempts.get())
+                        .filter_map(|_| world.draw_spawn(&mut random))
+                        .find(|(body, _)| index.clear(&world, body, preferred_clearance));
+                    // Only exhausted searches need margins. Replay this slot's
+                    // draws without advancing the stream for the next slot.
+                    if best.is_none() {
+                        let mut margin = 0.0;
+                        for (body, heading) in
+                            (0..attempts.get()).filter_map(|_| world.draw_spawn(&mut fallback))
+                        {
+                            if let Some(candidate) = world
+                                .spawn_margin_bounded(&body, margin)
+                                .filter(|&m| m > margin)
+                            {
+                                margin = candidate;
+                                best = Some((body, heading));
+                            }
                         }
                     }
                     let (body, heading) = best.ok_or_else(|| {
@@ -269,6 +307,17 @@ impl Simulator {
             }
         }
         Ok(world)
+    }
+
+    fn draw_spawn(&self, random: &mut Random) -> Option<(Vec<Point>, f64)> {
+        let angle = random.next() * TAU;
+        let distance = crate::spawn::spawn_distance(&self.config, self.radius(), random.next());
+        let heading = random.next() * TAU;
+        let head = Point {
+            x: angle.cos() * distance,
+            y: angle.sin() * distance,
+        };
+        self.spawn_body(head, heading).ok()
     }
 
     pub fn from_scenario(seed: u32, config: Config, scenario: Scenario) -> Result<Self, SimError> {

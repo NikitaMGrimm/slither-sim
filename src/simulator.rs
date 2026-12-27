@@ -1387,6 +1387,21 @@ impl Simulator {
         clearance: f64,
         excluded: Option<usize>,
     ) -> bool {
+        self.line_is_clear_among(
+            line,
+            segments,
+            clearance,
+            (0..self.snakes.len()).filter(|&i| Some(i) != excluded),
+        )
+    }
+
+    fn line_is_clear_among(
+        &self,
+        line: &[Point],
+        segments: usize,
+        clearance: f64,
+        mut slots: impl Iterator<Item = usize>,
+    ) -> bool {
         if !clearance.is_finite()
             || clearance < 0.0
             || line
@@ -1397,34 +1412,34 @@ impl Simulator {
         }
         let query = spawn_bounds::bounds(line.iter().copied());
         let bounds = self.spawn_bounds();
-        self.snakes
-            .iter()
-            .enumerate()
-            .filter(|(i, s)| s.alive && Some(*i) != excluded)
-            .all(|(i, s)| {
-                let width = (collision_distance(s.segments, segments) + 40.).max(clearance);
-                // Include every head/body edge in the box and the requested
-                // clearance, with slack for exact-distance roundoff. Unusual
-                // coordinates retain the exhaustive path. See spawn_bounds.rs.
-                if let (Some(query), Some(bounds)) = (query, bounds[i])
-                    && !bounds.near(query, width + 1.)
-                {
-                    return true;
+        slots.all(|i| {
+            let s = &self.snakes[i];
+            if !s.alive {
+                return true;
+            }
+            let width = (collision_distance(s.segments, segments) + 40.).max(clearance);
+            // Include every head/body edge in the box and the requested
+            // clearance, with slack for exact-distance roundoff. Unusual
+            // coordinates retain the exhaustive path. See spawn_bounds.rs.
+            if let (Some(query), Some(bounds)) = (query, bounds[i])
+                && !bounds.near(query, width + 1.)
+            {
+                return true;
+            }
+            line.windows(2).all(|edge| {
+                let (head, tail) = (edge[0], edge[1]);
+                // Include the head even if an externally supplied body is empty.
+                if segment_distance(s.head, head, tail) <= width {
+                    return false;
                 }
-                line.windows(2).all(|edge| {
-                    let (head, tail) = (edge[0], edge[1]);
-                    // Include the head even if an externally supplied body is empty.
-                    if segment_distance(s.head, head, tail) <= width {
-                        return false;
-                    }
-                    let mut a = s.head;
-                    s.body.iter().all(|&b| {
-                        let distance = swept_distance(head, tail, a, b);
-                        a = b;
-                        distance > width
-                    })
+                let mut a = s.head;
+                s.body.iter().all(|&b| {
+                    let distance = swept_distance(head, tail, a, b);
+                    a = b;
+                    distance > width
                 })
             })
+        })
     }
 
     /// Replace a dead snake in its existing slot and clear all per-life internal state.

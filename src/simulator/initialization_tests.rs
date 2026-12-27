@@ -303,6 +303,81 @@ fn placement_has_a_separate_deterministic_random_stream() {
 }
 
 #[test]
+fn batched_placement_matches_eager_linear_search() {
+    // Cross two prefix rebuilds, including fallback poses, a circular band,
+    // oversized queries, out-of-index coordinates and exhausted placement.
+    for (radius, clearance, circular, attempts) in [
+        (20000., 600., false, 8),
+        (20000., 600., true, 8),
+        (20000., 50000., false, 4),
+        (1e9, 600., false, 4),
+        (300., 600., false, 1),
+    ] {
+        let mut config = Config {
+            radius,
+            food_count: 0,
+            ..Config::sandbox()
+        };
+        if circular {
+            config.spawn = SpawnConfig::circular_band(12000., 18000.);
+        }
+        let ids: Vec<_> = (0..530).map(|i| i.to_string()).collect();
+        let actual = Simulator::new(WorldOptions {
+            seed: 7,
+            config: config.clone(),
+            population: InitialPopulation::Placed {
+                ids: ids.clone(),
+                placement: Placement::Admitted {
+                    attempts: NonZeroU32::new(attempts).unwrap(),
+                    preferred_clearance: clearance,
+                },
+            },
+        });
+        let mut expected = Simulator::new(WorldOptions {
+            seed: 7,
+            config,
+            population: InitialPopulation::Empty,
+        })
+        .unwrap();
+        let mut random = Random(7 ^ 0x706c_6163);
+        for id in ids {
+            let mut margin = 0.;
+            let mut best = None;
+            for _ in 0..attempts {
+                let angle = random.next() * TAU;
+                let distance =
+                    crate::spawn::spawn_distance(expected.config(), radius, random.next());
+                let head = Point {
+                    x: angle.cos() * distance,
+                    y: angle.sin() * distance,
+                };
+                let Ok((body, heading)) = expected.spawn_body(head, random.next() * TAU) else {
+                    continue;
+                };
+                if expected.body_is_clear(&body, clearance) {
+                    best = Some((body, heading));
+                    break;
+                }
+                if let Some(value) = expected.spawn_margin(&body).filter(|&m| m > margin) {
+                    best = Some((body, heading));
+                    margin = value;
+                }
+            }
+            let Some((body, heading)) = best else { break };
+            expected.push_spawn(id, body, heading).unwrap();
+        }
+        if radius == 300. {
+            let error = actual.unwrap_err();
+            assert_eq!(error.slot, Some(expected.snakes().len()));
+            assert_eq!(error.kind, ErrorKind::PlacementExhausted { attempts });
+        } else {
+            assert_eq!(expected.living(), 530);
+            assert_eq!(bytes(&actual.unwrap()), bytes(&expected));
+        }
+    }
+}
+
+#[test]
 fn scenario_bypasses_ecology_and_recording_reuses_capacity() {
     let mut world = Simulator::from_scenario(7, Config::default(), Scenario::default()).unwrap();
     assert!(world.food().is_empty());

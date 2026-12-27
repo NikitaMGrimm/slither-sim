@@ -303,6 +303,7 @@ struct ClientScenario {
 }
 
 enum Registration {
+    Admitted(Operation),
     Engine(EngineWorld, Operation),
     Legacy(Legacy, Operation),
     Scenario(Scenario),
@@ -319,6 +320,7 @@ static REGISTRATIONS: &[Registration] = &[
     Registration::Legacy(Legacy::Observe, op(1000, 32, Ci)),
     Registration::Legacy(Legacy::Portable, op(5000, 32, Ci)),
     Registration::Legacy(Legacy::Protocol, op(5000, 32, Ci)),
+    Registration::Admitted(op(6, 1, Full)),
     Registration::Scenario(Scenario {
         id: "sandbox-16",
         world: World::Sandbox,
@@ -443,6 +445,7 @@ static REGISTRATIONS: &[Registration] = &[
 
 #[derive(Clone, Copy)]
 enum Driver {
+    Admitted,
     Engine(EngineWorld),
     Legacy(Legacy),
     Scenario {
@@ -462,7 +465,7 @@ impl Driver {
             | Driver::Client(_)
             | Driver::SharedPolicy => "client",
             Driver::Socket(..) => "socket-host",
-            Driver::Legacy(_) => "sandbox",
+            Driver::Legacy(_) | Driver::Admitted => "sandbox",
             Driver::Scenario { scenario, .. } => scenario.world.mode(),
         }
     }
@@ -470,6 +473,7 @@ impl Driver {
     fn operation(self) -> &'static str {
         match self {
             Driver::Engine(world) => world.operation(),
+            Driver::Admitted => "construct",
             Driver::Legacy(case) => case.operation(),
             Driver::Scenario { bot: false, .. } => "step",
             Driver::Scenario { bot: true, .. } => "step+observe",
@@ -502,6 +506,9 @@ impl Driver {
     fn synthetic(self) -> Option<&'static str> {
         match self {
             Driver::Engine(world) => Some(world.synthetic()),
+            Driver::Admitted => Some(
+                "fresh 8192-slot admitted population in a large fixed arena without food or prey",
+            ),
             Driver::Socket(..) => Some(
                 "loopback socket clients; scripted circles and reconnects, no bot workers; 1 s warmup",
             ),
@@ -519,6 +526,8 @@ impl Driver {
     fn definition(self) -> Result<Value, String> {
         Ok(match self {
             Driver::Engine(world) => world.definition(),
+            Driver::Admitted => json!({"config":admitted_config(), "agents":8192, "attempts":64,
+                "preferredClearance":600., "ids":"decimal slots", "seed":SEED}),
             Driver::Socket(clients, battledome) => json!({
                 "clients": clients, "config": socket_config(clients, battledome),
                 "warmupSeconds": 1, "driver": "separate socket-driver process; circle commands every 100 ms; reconnect on death; capacity refusals retry after 100 ms; all clients connected at window boundaries; up to 5 s untimed admission wait",
@@ -599,6 +608,14 @@ fn catalog() -> Vec<Workload> {
     let mut workloads = Vec::new();
     for registration in REGISTRATIONS {
         match registration {
+            #[cfg(slither_private_state)]
+            Registration::Admitted(operation) => workloads.push(Workload {
+                name: "admitted-8192".into(),
+                driver: Driver::Admitted,
+                operation: *operation,
+            }),
+            #[cfg(not(slither_private_state))]
+            Registration::Admitted(_) => {}
             Registration::Engine(world, operation) => workloads.push(Workload {
                 name: world.name().into(),
                 driver: Driver::Engine(*world),
@@ -1073,6 +1090,72 @@ fn report(args: &Args, meter: Meter, operation: &str, details: Value) -> Value {
         report["forceViewSplit"] = json!(true);
     }
     report
+}
+
+fn admitted_config() -> Config {
+    pinned_config(
+        "admitted-8192",
+        Config {
+            radius: 100000.,
+            food_count: 0,
+            ambient_replenish_per_second: 0.,
+            ..Config::sandbox()
+        },
+    )
+}
+
+#[cfg(slither_private_state)]
+fn run_admitted(args: &Args, out: &mut impl Write) -> Result<Value, String> {
+    use slither_sim::{InitialPopulation, Placement, WorldOptions};
+    if args.parallel {
+        return Err("construction is serial".into());
+    }
+    let config = admitted_config();
+    let mut meter = Meter::default();
+    if args.trace {
+        line(
+            out,
+            json!({"kind":"initial","case":args.case,"definition":args.driver.definition()?}),
+        )?;
+        line(out, json!({"kind":"warmed","ticks":0}))?;
+    }
+    for iteration in 0..args.iterations {
+        let options = WorldOptions {
+            seed: SEED,
+            config: config.clone(),
+            population: InitialPopulation::Placed {
+                ids: (0..8192).map(|i| i.to_string()).collect(),
+                placement: Placement::Admitted {
+                    attempts: 64.try_into().unwrap(),
+                    preferred_clearance: 600.,
+                },
+            },
+        };
+        let world = meter.operation(args.trace, || {
+            Simulator::new(options).map_err(|e| e.to_string())
+        })?;
+        if world.living() != 8192 {
+            return Err("incomplete admitted population".into());
+        }
+        if args.trace {
+            line(
+                out,
+                json!({"kind":"decision","iteration":iteration,"snapshot":world_events(&world)?}),
+            )?;
+        }
+    }
+    if args.trace {
+        line(
+            out,
+            json!({"kind":"end","case":args.case,"operations":args.iterations}),
+        )?;
+    }
+    Ok(report(
+        args,
+        meter,
+        args.driver.operation(),
+        json!({"living":8192}),
+    ))
 }
 
 fn run_core(args: &Args, out: &mut impl Write) -> Result<Value, String> {
@@ -2337,6 +2420,10 @@ fn run_case(args: &Args, out: &mut impl Write) -> Result<Value, String> {
     #[cfg(feature = "networking")]
     let cpu = host_load::cpu_seconds();
     let result = match args.driver {
+        #[cfg(slither_private_state)]
+        Driver::Admitted => run_admitted(args, out)?,
+        #[cfg(not(slither_private_state))]
+        Driver::Admitted => return Err("admitted placement requires WorldOptions".into()),
         #[cfg(feature = "perf-internals")]
         Driver::Engine(world) => catalog_worlds::run(args, world, out)?,
         #[cfg(not(feature = "perf-internals"))]
@@ -2539,7 +2626,8 @@ mod tests {
                     assert!(scenario.population > 1 && scenario.epoch > 0);
                     assert!(scenario.clearance >= 0.0);
                 }
-                Registration::Engine(..)
+                Registration::Admitted(_)
+                | Registration::Engine(..)
                 | Registration::SharedPolicy(_)
                 | Registration::Socket(..) => {}
                 Registration::Client(client) => {
