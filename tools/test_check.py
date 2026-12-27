@@ -67,6 +67,16 @@ class CheckRunnerTests(unittest.TestCase):
         # Feature checks build the root package alone, never with the whole workspace.
         self.assertTrue(all("-p" not in command for command in lint if "--no-default-features" in command))
 
+    def test_ci_shards_run_the_complete_test_group_once_per_platform(self):
+        workflow = (check.ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+        shards = re.search(r"^        shard: \[(.+)\]$", workflow, re.M)
+        self.assertIsNotNone(shards)
+        groups = shards[1].split(", ")
+        self.assertIn("tools/check.py ${{ matrix.shard }}", workflow)
+        self.assertTrue(all(group in check.GROUPS for group in groups))
+        self.assertCountEqual([command for group in groups for command in check.commands(group)],
+                              check.commands("test"))
+
     def test_no_command_selects_the_client_crates(self):
         for group in check.GROUPS:
             for command in check.commands(group):
