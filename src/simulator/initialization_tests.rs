@@ -307,6 +307,9 @@ fn batched_placement_matches_eager_linear_search() {
     // Cross two prefix rebuilds, including fallback poses, a circular band,
     // oversized queries, out-of-index coordinates and exhausted placement.
     for (radius, clearance, circular, attempts) in [
+        // Even at zero preferred clearance, the index must find nearby
+        // bodies inside the mandatory contact width.
+        (5000., 0., false, 8),
         (20000., 600., false, 8),
         (20000., 600., true, 8),
         (20000., 50000., false, 4),
