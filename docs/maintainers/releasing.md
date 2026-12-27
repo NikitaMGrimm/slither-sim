@@ -113,9 +113,10 @@ authorization before crates.io Trusted Publishing, without a saved token.
 Scheduling promises no release frequency and unchanged packages produce none.
 
 Bot pushes do not start ordinary push workflows with `GITHUB_TOKEN`. Bot PRs
-start approval-required PR checks. Preparation approves only this repository's
-release-bot run after verifying the branch contains current main plus release
-metadata. This starts the real protected PR checks; a separate dispatched
+start approval-required runs. After verifying that the release bot's branch
+contains current main plus release metadata, preparation approves Checks and
+PR comparison separately for that PR and head. Only Checks gates the merge.
+This starts the real protected PR checks; a separate dispatched
 branch run does not satisfy that gate. After the protected merge, the publisher
 tags the selected commit and explicitly
 dispatches checks on that tag if no main push run exists. Later main commits

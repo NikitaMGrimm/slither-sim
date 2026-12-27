@@ -161,21 +161,26 @@ class AutomationTests(unittest.TestCase):
             mocked.start()
             self.addCleanup(mocked.stop)
 
-    def test_only_pending_native_pr_ci_is_approved(self):
+    def test_each_pending_native_pr_workflow_is_approved(self):
         self.ci_setup()
-        for conclusion in ("action_required", "", "success", "failure"):
-            with self.subTest(conclusion=conclusion), \
-                    patch.object(subprocess, "check_output", return_value=json.dumps([
-                        {"databaseId": 42, "conclusion": conclusion}])), \
+        for checks, comparison in (("action_required", "action_required"), ("success", "action_required"),
+                                   ("action_required", ""), ("failure", "success")):
+            runs = {"checks.yml": (42, checks), "pr-report.yml": (43, comparison)}
+
+            def lookup(command, **kwargs):
+                number, conclusion = runs[command[command.index("--workflow") + 1]]
+                return json.dumps([{"databaseId": number, "conclusion": conclusion}])
+
+            with self.subTest(checks=checks, comparison=comparison), \
+                    patch.object(subprocess, "check_output", side_effect=lookup), \
                     patch.object(release, "github", return_value={
                         "event": "pull_request", "head_sha": self.pr["head"]["sha"],
                         "pull_requests": [{"number": self.pr["number"]}]}), \
                     patch.object(subprocess, "run") as approve:
                 automation.ensure_pr_checks(self.pr)
-                self.assertEqual(approve.call_count, 1 if conclusion == "action_required" else 0)
-                if conclusion == "action_required":
-                    self.assertEqual(approve.call_args.args[0], [
-                        "gh", "api", "--method", "POST", "repos/owner/repo/actions/runs/42/approve"])
+                self.assertEqual([call.args[0] for call in approve.call_args_list], [
+                    ["gh", "api", "--method", "POST", f"repos/owner/repo/actions/runs/{number}/approve"]
+                    for number, conclusion in runs.values() if conclusion == "action_required"])
 
     def test_source_edits_do_not_receive_ci_approval(self):
         self.ci_setup(metadata=False)
@@ -201,7 +206,8 @@ class AutomationTests(unittest.TestCase):
 
     def test_ci_appearance_wait_is_bounded(self):
         self.ci_setup()
-        for replies, waits, timed_out in ((["[]", '[{"databaseId":42,"conclusion":""}]'], 1, False),
+        for replies, waits, timed_out in ((["[]", '[{"conclusion":""}]', '[{"conclusion":""}]'], 1, False),
+                                         (['[{"conclusion":""}]'] + ["[]"] * 7, 6, False),
                                          (["[]"] * 7, 6, True)):
             with self.subTest(timed_out=timed_out), \
                     patch.object(subprocess, "check_output", side_effect=replies), \
