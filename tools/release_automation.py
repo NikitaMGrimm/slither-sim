@@ -316,16 +316,31 @@ def ensure_pr_checks(pr):
                                  patch_only=False, markers=markers)):
         print("Release PR must contain only current release metadata before CI approval.", file=sys.stderr)
         return
+    # Cargo.lock is always part of release metadata, so both workflows fire.
+    # Approval is per run, even when both were triggered by the same bot push.
+    approve_pr_workflow(pr, "checks.yml")
+    try:
+        approve_pr_workflow(pr, "pr-report.yml")
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
+        # Comparison is advisory. Keep its identity checks strict without
+        # turning a failed lookup or approval into another release gate.
+        print(f"Could not start PR comparison: {error}", file=sys.stderr)
+
+
+def approve_pr_workflow(pr, workflow):
     for attempt in range(7):
         runs = json.loads(subprocess.check_output([
-            "gh", "run", "list", "--workflow", "checks.yml", "--event", "pull_request",
+            "gh", "run", "list", "--workflow", workflow, "--event", "pull_request",
             "--branch", pr["head"]["ref"], "--commit", pr["head"]["sha"],
             "--limit", "1", "--json", "databaseId,conclusion",
         ], cwd=release.ROOT, text=True))
         if runs:
             break
         if attempt == 6:
-            raise TimeoutError("The release PR's Checks run has not appeared; retry preparation")
+            if workflow == "checks.yml":
+                raise TimeoutError("The release PR's Checks run has not appeared; retry preparation")
+            print(f"No {workflow} run found for this release PR.", file=sys.stderr)
+            return
         time.sleep(5)
     if runs[0]["conclusion"] == "action_required":
         run_id = runs[0]["databaseId"]
