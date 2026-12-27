@@ -2480,28 +2480,35 @@ impl Simulator {
         Ok(())
     }
 
+    fn prey_threat<'a>(
+        old: Point,
+        half_width: f64,
+        snakes: impl Iterator<Item = &'a Snake>,
+    ) -> Option<&'a Snake> {
+        // Only live heads trigger ordinary flight. The outward-state activation
+        // comes separately from recorded evidence through set_prey_mode.
+        snakes
+            .filter(|s| {
+                s.alive
+                    && (old.x - s.head.x).abs() < half_width
+                    && (old.y - s.head.y).abs() < half_width
+            })
+            .map(|s| (s, old.distance(s.head)))
+            .min_by(|(a, x), (b, y)| x.total_cmp(y).then_with(|| a.id.cmp(&b.id)))
+            .map(|(snake, _)| snake)
+    }
+
     fn decide_prey(
         prey: &mut Prey,
         outward: bool,
-        snakes: &[Snake],
+        threat: Option<&Snake>,
         c: &Config,
         radius: f64,
         random: &mut Random,
     ) {
         let p = &c.prey;
         let old = prey.position;
-        // Only live heads trigger ordinary flight. The outward-state activation
-        // comes separately from recorded evidence through set_prey_mode.
-        let threat = snakes
-            .iter()
-            .filter(|s| {
-                s.alive
-                    && (old.x - s.head.x).abs() < p.flee_half_width
-                    && (old.y - s.head.y).abs() < p.flee_half_width
-            })
-            .map(|s| (s, old.distance(s.head)))
-            .min_by(|(a, x), (b, y)| x.total_cmp(y).then_with(|| a.id.cmp(&b.id)));
-        if let Some((s, _)) = threat {
+        if let Some(s) = threat {
             prey.target_heading = (old.y - s.head.y).atan2(old.x - s.head.x);
             prey.target_heading += (random.next() - 0.5) * 0.6;
         } else if outward {
@@ -2510,7 +2517,7 @@ impl Simulator {
             prey.target_heading += (random.next() - 0.5) * 2.4;
         }
         prey.speed = threat
-            .map(|(snake, _)| p.flight_speed(snake.speed))
+            .map(|snake| p.flight_speed(snake.speed))
             .unwrap_or(if outward {
                 OUTWARD_SPEED
             } else {
@@ -2639,6 +2646,7 @@ impl Simulator {
         slots.clear();
         sweeps.clear();
         let mut reach = 0.0f64;
+        let mut max_lead = 0.0f64;
         let mut regular = true;
         for (i, circle) in circles.iter().enumerate() {
             if let Some((center, radius, lead)) = *circle {
@@ -2658,6 +2666,7 @@ impl Simulator {
                 slots.push(i);
                 sweeps.push(Bounds::between(from, center));
                 reach = reach.max(radius + 1.0);
+                max_lead = max_lead.max(lead.x.abs()).max(lead.y.abs());
             }
         }
         let index =
@@ -2675,7 +2684,22 @@ impl Simulator {
             }
             let outward = self.prey_outward.contains(&prey.id);
             if decide {
-                Self::decide_prey(prey, outward, &self.snakes, c, self.radius, &mut self.prey_random);
+                // Sweeps end at mouth centers. Expand the threat square by
+                // the largest head-to-mouth offset on either axis and one
+                // unit for rounding under the same magnitude guard as pickup.
+                // Keep the linear walk for small populations and huge queries.
+                let width = p.flee_half_width;
+                let threat = if slots.len() >= 512
+                    && small(&[old.x, old.y, width])
+                    && let Some(index) = &index
+                    && index.candidates(Bounds::between(old, old), width + max_lead + 1., candidates)
+                {
+                    let nearby = candidates.iter().rev().map(|&k| &self.snakes[slots[k as usize]]);
+                    Self::prey_threat(old, width, nearby)
+                } else {
+                    Self::prey_threat(old, width, self.snakes.iter())
+                };
+                Self::decide_prey(prey, outward, threat, c, self.radius, &mut self.prey_random);
             }
             // Keep the default one-substep path allocation-free and preserve its
             // exact endpoint arithmetic. Coarse ticks need every quantized bend.

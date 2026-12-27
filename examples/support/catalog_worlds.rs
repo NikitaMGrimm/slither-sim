@@ -7,6 +7,7 @@ pub(super) enum EngineWorld {
     CollisionGrid,
     RawOfficial,
     PreyRefill,
+    PreyDecisions,
 }
 
 impl EngineWorld {
@@ -17,6 +18,9 @@ impl EngineWorld {
         16
     }
     pub(super) fn name(self) -> &'static str {
+        if matches!(self, Self::PreyDecisions) {
+            return "engine-prey-decisions-8192";
+        }
         if matches!(self, Self::PreyRefill) {
             return "engine-prey-refill-16384";
         }
@@ -32,7 +36,10 @@ impl EngineWorld {
         if matches!(self, Self::RawOfficial) {
             return "official";
         }
-        if matches!(self, Self::CollisionGrid | Self::PreyRefill) {
+        if matches!(
+            self,
+            Self::CollisionGrid | Self::PreyRefill | Self::PreyDecisions
+        ) {
             return "sandbox";
         }
         "battledome"
@@ -41,12 +48,18 @@ impl EngineWorld {
         if matches!(self, Self::RawOfficial) {
             return "raw-tick";
         }
-        if matches!(self, Self::CollisionGrid | Self::PreyRefill) {
+        if matches!(
+            self,
+            Self::CollisionGrid | Self::PreyRefill | Self::PreyDecisions
+        ) {
             return "step";
         }
         "admission-searches+raw-tick"
     }
     pub(super) fn synthetic(self) -> &'static str {
+        if matches!(self, Self::PreyDecisions) {
+            return "first tick with 8192 roaming prey and 8192 ring snakes, heading zero and no boost";
+        }
         if matches!(self, Self::PreyRefill) {
             return "empty replay world replenishing 16384 prey in one tick; no snakes or food";
         }
@@ -59,6 +72,14 @@ impl EngineWorld {
         "study-derived 318-snake geometry at time zero; fresh ambient ecology; constant boost; frozen refused/successful search seeds; no live-capacity claim"
     }
     pub(super) fn config(self) -> Config {
+        if matches!(self, Self::PreyDecisions) {
+            let mut config = Config::sandbox();
+            config.radius = 100000.;
+            config.food_count = 0;
+            config.ambient_replenish_per_second = 0.;
+            config.prey.count = 8192;
+            return pinned_config(self.name(), config);
+        }
         if matches!(self, Self::PreyRefill) {
             let mut config = Config::sandbox();
             config.radius = 50000.;
@@ -105,7 +126,7 @@ impl EngineWorld {
         pinned_config(self.name(), config)
     }
     pub(super) fn definition(self) -> Value {
-        if matches!(self, Self::PreyRefill) {
+        if matches!(self, Self::PreyRefill | Self::PreyDecisions) {
             return json!({"version":1, "config":self.config(), "construction":self.synthetic(),
                 "epochTicks":1, "warmupTicks":0, "trace":"initial and final state and events"});
         }
@@ -151,8 +172,8 @@ pub(super) fn run(args: &Args, world: EngineWorld, out: &mut impl Write) -> Resu
     if matches!(world, EngineWorld::CollisionGrid) {
         return catalog_collision::run(args, world, out);
     }
-    if matches!(world, EngineWorld::PreyRefill) {
-        return prey_refill(args, world, out);
+    if matches!(world, EngineWorld::PreyRefill | EngineWorld::PreyDecisions) {
+        return prey_tick(args, world, out);
     }
     let setup = Instant::now();
     let mut fixture = Fixture::new(world)?;
@@ -236,13 +257,29 @@ pub(super) fn run(args: &Args, world: EngineWorld, out: &mut impl Write) -> Resu
 }
 
 #[cfg(feature = "perf-internals")]
-fn prey_refill(args: &Args, kind: EngineWorld, out: &mut impl Write) -> Result<Value, String> {
+fn prey_tick(args: &Args, kind: EngineWorld, out: &mut impl Write) -> Result<Value, String> {
     let config = kind.config();
+    let population = if matches!(kind, EngineWorld::PreyDecisions) {
+        8192
+    } else {
+        0
+    };
+    let actions = vec![
+        Some(Action {
+            heading: 0.,
+            boost: false
+        });
+        population
+    ];
     let mut meter = Meter::default();
     let mut profile = StepProfile::default();
     for iteration in 0..args.iterations {
-        let mut world = Simulator::from_scenario(SEED, config.clone(), Default::default())
-            .map_err(|e| e.to_string())?;
+        let mut world = if population == 0 {
+            Simulator::from_scenario(SEED, config.clone(), Default::default())
+                .map_err(|e| e.to_string())?
+        } else {
+            runtime::ring(SEED, config.clone(), population)?
+        };
         runtime::record_events(&mut world);
         if args.trace && iteration == 0 {
             line(
@@ -253,14 +290,17 @@ fn prey_refill(args: &Args, kind: EngineWorld, out: &mut impl Write) -> Result<V
         }
         meter.operation(args.trace, || {
             if args.profile {
-                world.step_profiled(&[], &mut profile)
+                world.step_profiled(&actions, &mut profile)
             } else {
-                world.step(&[])
+                world.step(&actions)
             }
             .map_err(|e| e.to_string())
         })?;
-        if world.prey().len() != 16384 {
+        if population == 0 && world.prey().len() != 16384 {
             return Err("prey refill did not reach its target".into());
+        }
+        if world.living() != population {
+            return Err("prey decision fixture lost a living snake".into());
         }
         if args.trace {
             line(
@@ -279,7 +319,7 @@ fn prey_refill(args: &Args, kind: EngineWorld, out: &mut impl Write) -> Result<V
         args,
         meter,
         kind.operation(),
-        json!({"preyPerTick":16384,
+        json!({"preyPerTick":config.prey.count,
         "profile":if args.profile {Some(profile)} else {None}}),
     ))
 }

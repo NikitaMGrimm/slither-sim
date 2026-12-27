@@ -111,3 +111,56 @@ fn axial_prey_beyond_square_stays_at_rest() {
     .unwrap();
     assert_eq!(w.prey()[0].speed, w.config().prey.cruise_speed);
 }
+
+#[test]
+fn indexed_threat_uses_the_head_even_when_the_mouth_is_in_another_cell() {
+    fn first_decision(n: usize, width: f64) -> Prey {
+        let mut w = Simulator::new(WorldOptions {
+            seed: 42,
+            config: Config {
+                radius: 100000.,
+                food_count: 0,
+                prey: PreyConfig {
+                    flee_half_width: width,
+                    ..Config::sandbox().prey
+                },
+                ..Config::sandbox()
+            },
+            population: InitialPopulation::Empty,
+        })
+        .unwrap();
+        // The near head remains just to the right of x=512, with its mouth
+        // to the left. The other heads are outside both tested squares.
+        add_snake(&mut w, Point { x: 520., y: 0. }, true);
+        for i in 1..n {
+            add_snake(
+                &mut w,
+                Point {
+                    x: 30000.,
+                    y: i as f64 * 100.,
+                },
+                false,
+            );
+        }
+        w.insert_prey(ReplayPrey {
+            prey: prey(Point { x: 835., y: 317. }),
+            mode: PreyMode::Roaming,
+        })
+        .unwrap();
+        let mut actions = vec![
+            Some(Action {
+                heading: std::f64::consts::PI,
+                boost: false
+            });
+            n
+        ];
+        actions[0].as_mut().unwrap().boost = true;
+        w.step(&actions).unwrap();
+        assert_eq!(w.living(), n);
+        assert_eq!(w.prey()[0].speed, w.config().prey.sprint_speed);
+        w.prey()[0].clone()
+    }
+    for width in [320., 12000.] {
+        assert_eq!(first_decision(512, width), first_decision(1, width));
+    }
+}

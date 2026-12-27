@@ -226,6 +226,14 @@ cargo test --release --locked --features perf-internals --example perf_baseline 
 
 The row measures engine cost in a prescribed synthetic world, not live capacity.
 
+## Synchronized prey decisions
+
+`engine-prey-decisions-8192` (`full`, `perf-internals`) measures the first
+physics tick of a fresh 8,192-snake ring with 8,192 roaming prey and no food
+in a fixed 100,000-unit sandbox. All prey decide on the same tick. The 14
+repetitions exclude setup. One complete initial and final state with events
+is traced. Ordinary later ticks can have much less decision work.
+
 ## Prey refill
 
 `engine-prey-refill-16384` (`full`, `perf-internals`) measures a complete
