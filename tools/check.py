@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -133,13 +134,27 @@ def interrupt(tree, grace_seconds=5):
     must run first. Windows job objects already contain nested jobs.
     """
     if os.name != "nt" and tree.process.poll() is None:
-        import signal
         try:
             os.killpg(tree.group, signal.SIGINT)
             tree.process.wait(timeout=grace_seconds)
         except (ProcessLookupError, subprocess.TimeoutExpired):
             pass
     tree.stop()
+
+
+def start_suite(command, environment, output):
+    from perf_build import ProcessTree
+    # Background shells can leave SIGINT ignored across exec. A caught signal
+    # resets on exec, so the parent still ignores it while the suite can run
+    # its cleanup on the watchdog's interrupt.
+    ignored = os.name != "nt" and signal.getsignal(signal.SIGINT) == signal.SIG_IGN
+    if ignored:
+        signal.signal(signal.SIGINT, lambda *_: None)
+    try:
+        return ProcessTree(command, ROOT, environment, output)
+    finally:
+        if ignored:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
 def run_concurrently(step, environment, timeout=CONCURRENT_TIMEOUT_SECONDS):
@@ -151,14 +166,13 @@ def run_concurrently(step, environment, timeout=CONCURRENT_TIMEOUT_SECONDS):
     """
     # Each command runs as a process tree, so no cargo, rustc or node descendant
     # outlives its suite or an interruption.
-    from perf_build import ProcessTree
     outputs, running, finished = [], {}, {}
     try:
         for index, command in enumerate(step):
             output = tempfile.TemporaryFile()
             outputs.append(output)
             try:
-                running[index] = (ProcessTree(command, ROOT, environment, output), time.monotonic())
+                running[index] = (start_suite(command, environment, output), time.monotonic())
             except OSError as error:
                 error.command = command
                 raise

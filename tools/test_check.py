@@ -6,6 +6,7 @@ import io
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -180,6 +181,17 @@ class CheckRunnerTests(unittest.TestCase):
             time.sleep(2)
             self.assertFalse(marker.exists())
         self.assertEqual(results[0][1], check.TIMED_OUT)
+
+    @unittest.skipIf(os.name == "nt", "POSIX background jobs may inherit ignored SIGINT")
+    def test_background_runner_still_interrupts_suites(self):
+        previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        self.addCleanup(signal.signal, signal.SIGINT, previous)
+        probe = [sys.executable, "-c", "import signal, sys; "
+                 "sys.exit(signal.getsignal(signal.SIGINT) == signal.SIG_IGN)"]
+        with redirect_stdout(io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):
+            results = check.run_concurrently([probe], os.environ.copy())
+        self.assertEqual(results[0][1], 0)
+        self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
 
     def test_a_failing_concurrent_command_stops_later_steps(self):
         with tempfile.TemporaryDirectory() as directory:
