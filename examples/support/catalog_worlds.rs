@@ -6,6 +6,7 @@ pub(super) enum EngineWorld {
     SpawnOverload,
     CollisionGrid,
     RawOfficial,
+    PreyRefill,
 }
 
 impl EngineWorld {
@@ -16,6 +17,9 @@ impl EngineWorld {
         16
     }
     pub(super) fn name(self) -> &'static str {
+        if matches!(self, Self::PreyRefill) {
+            return "engine-prey-refill-16384";
+        }
         if matches!(self, Self::RawOfficial) {
             return "engine-raw-official-500";
         }
@@ -28,7 +32,7 @@ impl EngineWorld {
         if matches!(self, Self::RawOfficial) {
             return "official";
         }
-        if matches!(self, Self::CollisionGrid) {
+        if matches!(self, Self::CollisionGrid | Self::PreyRefill) {
             return "sandbox";
         }
         "battledome"
@@ -37,12 +41,15 @@ impl EngineWorld {
         if matches!(self, Self::RawOfficial) {
             return "raw-tick";
         }
-        if matches!(self, Self::CollisionGrid) {
+        if matches!(self, Self::CollisionGrid | Self::PreyRefill) {
             return "step";
         }
         "admission-searches+raw-tick"
     }
     pub(super) fn synthetic(self) -> &'static str {
+        if matches!(self, Self::PreyRefill) {
+            return "empty replay world replenishing 16384 prey in one tick; no snakes or food";
+        }
         if matches!(self, Self::RawOfficial) {
             return "500 synthetic coiled grown bodies (64..127 anchors); official preset and delivery; straight controls; 144-tick warmup from tick zero; no sockets or decoded clients";
         }
@@ -52,6 +59,15 @@ impl EngineWorld {
         "study-derived 318-snake geometry at time zero; fresh ambient ecology; constant boost; frozen refused/successful search seeds; no live-capacity claim"
     }
     pub(super) fn config(self) -> Config {
+        if matches!(self, Self::PreyRefill) {
+            let mut config = Config::sandbox();
+            config.radius = 50000.;
+            config.food_count = 0;
+            config.ambient_replenish_per_second = 0.;
+            config.prey.count = 16384;
+            config.prey.respawn_seconds = 1e-7;
+            return pinned_config(self.name(), config);
+        }
         if matches!(self, Self::RawOfficial) {
             return pinned_config(self.name(), Config::official(500));
         }
@@ -89,6 +105,10 @@ impl EngineWorld {
         pinned_config(self.name(), config)
     }
     pub(super) fn definition(self) -> Value {
+        if matches!(self, Self::PreyRefill) {
+            return json!({"version":1, "config":self.config(), "construction":self.synthetic(),
+                "epochTicks":1, "warmupTicks":0, "trace":"initial and final state and events"});
+        }
         if matches!(self, Self::RawOfficial) {
             return json!({"version":1,"config":self.config(),"protocol":19,"delivery":"official",
                 "construction":self.synthetic(),"population":500,"warmupTicks":144,
@@ -130,6 +150,9 @@ pub(super) fn run(args: &Args, world: EngineWorld, out: &mut impl Write) -> Resu
     }
     if matches!(world, EngineWorld::CollisionGrid) {
         return catalog_collision::run(args, world, out);
+    }
+    if matches!(world, EngineWorld::PreyRefill) {
+        return prey_refill(args, world, out);
     }
     let setup = Instant::now();
     let mut fixture = Fixture::new(world)?;
@@ -210,4 +233,53 @@ pub(super) fn run(args: &Args, world: EngineWorld, out: &mut impl Write) -> Resu
         result["timing"]["operationCpuSeconds"] = json!(operation_cpu);
     }
     Ok(result)
+}
+
+#[cfg(feature = "perf-internals")]
+fn prey_refill(args: &Args, kind: EngineWorld, out: &mut impl Write) -> Result<Value, String> {
+    let config = kind.config();
+    let mut meter = Meter::default();
+    let mut profile = StepProfile::default();
+    for iteration in 0..args.iterations {
+        let mut world = Simulator::from_scenario(SEED, config.clone(), Default::default())
+            .map_err(|e| e.to_string())?;
+        runtime::record_events(&mut world);
+        if args.trace && iteration == 0 {
+            line(
+                out,
+                json!({"kind":"initial", "case":args.case, "snapshot":world_events(&world)?}),
+            )?;
+            line(out, json!({"kind":"warmed","ticks":0}))?;
+        }
+        meter.operation(args.trace, || {
+            if args.profile {
+                world.step_profiled(&[], &mut profile)
+            } else {
+                world.step(&[])
+            }
+            .map_err(|e| e.to_string())
+        })?;
+        if world.prey().len() != 16384 {
+            return Err("prey refill did not reach its target".into());
+        }
+        if args.trace {
+            line(
+                out,
+                json!({"kind":"step", "iteration":iteration, "snapshot":world_events(&world)?}),
+            )?;
+        }
+    }
+    if args.trace {
+        line(
+            out,
+            json!({"kind":"end", "case":args.case, "operations":args.iterations}),
+        )?;
+    }
+    Ok(report(
+        args,
+        meter,
+        kind.operation(),
+        json!({"preyPerTick":16384,
+        "profile":if args.profile {Some(profile)} else {None}}),
+    ))
 }

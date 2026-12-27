@@ -210,6 +210,15 @@ cargo test --release --locked --features perf-internals --example perf_baseline 
 
 The row measures engine cost in a prescribed synthetic world, not live capacity.
 
+## Prey refill
+
+`engine-prey-refill-16384` (`full`, `perf-internals`) measures a complete
+7 ms step from an empty synthetic replay with a target of 16,384 prey, a
+50,000-unit radius and a 100 ns respawn interval. No snakes or food are
+present. Each of 24 steps starts from a fresh seed-7 scene outside timing
+and must fill the population. The one-step trace keeps initial and final
+state and events. This stresses bulk recovery, far above ordinary refill rates.
+
 ## Grown-snake collision grid
 
 `engine-collision-grid-4096` is a synthetic `full` row, enabled by
