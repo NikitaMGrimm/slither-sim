@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.15.3](https://github.com/NikitaMGrimm/slither-sim/compare/v0.15.2...v0.15.3) - 2026-12-28
+
 - Reduce work per built-in Forager decision by reading only the client inputs
   the policy uses.
 
