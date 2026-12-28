@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     Config,
-    client::{LatencyConfig, protocol},
+    client::{Bot, LatencyConfig, protocol},
 };
 
 fn backend(processing: f64) -> SimulatorBackend {

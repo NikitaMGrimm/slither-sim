@@ -254,3 +254,64 @@ fn intents_follow_opponent_ids_and_preserve_the_frozen_first_report_rule() {
             .all(|intent| intent.wanted.is_nan() && intent.heading_age == 0.0)
     );
 }
+
+#[test]
+fn received_decisions_match_public_polls_across_reports_and_pings() {
+    use crate::client::{ClientState, replay_record};
+
+    let mut shared = ForagerBot::new();
+    let mut reference = ForagerBot::new();
+    for world in [Config::official(8), Config::battledome()] {
+        let mut sim = SimulatorBackend::new(
+            7,
+            SimulationConfig {
+                world,
+                agents: 8,
+                record_wire: true,
+                latency: LatencyConfig {
+                    processing_seconds: [0.004, 0.008],
+                    ..LatencyConfig::measured_route()
+                },
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut states = vec![ClientState::new(); 8];
+        let mut actions = vec![None; 8];
+        let mut playing = 0;
+        let mut pings = 0;
+        for _ in 0..140 {
+            let now = sim.time();
+            for (slot, state) in states.iter_mut().enumerate() {
+                for record in sim.drain_records(slot).unwrap() {
+                    replay_record(state, &record).unwrap();
+                }
+                let frame = sim.frame_for(slot).unwrap();
+                state
+                    .set_processing_seconds(frame.timing.processing_seconds)
+                    .unwrap();
+                let expected = reference.decide(&frame);
+                let actual = shared.decide_received(state, now).unwrap();
+                let bits =
+                    |action: Option<crate::Action>| action.map(|a| (a.heading.to_bits(), a.boost));
+                assert_eq!(bits(actual), bits(expected));
+                assert_eq!(state.frame(now).unwrap(), frame);
+                if actual.is_some() {
+                    playing += 1;
+                    pings += usize::from(frame.timing.ping_seconds.is_some());
+                    state
+                        .with_forager_input(now, |observation, timing, age, pit| {
+                            assert_eq!(observation, frame.observation.as_ref().unwrap());
+                            assert_eq!(shared.timing_from(timing, age), reference.timing(&frame));
+                            assert_eq!(pit, frame.rules.and_then(|rules| rules.pit_radius));
+                        })
+                        .unwrap()
+                        .unwrap();
+                }
+                actions[slot] = actual;
+            }
+            sim.step_all(&actions).unwrap();
+        }
+        assert!(playing > 100 && pings > 100);
+    }
+}

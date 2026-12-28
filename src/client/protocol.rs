@@ -1622,13 +1622,14 @@ impl ClientState {
         }
     }
 
-    /// Poll at a local time. Reads only; receipt ages advance with `now`.
-    pub fn frame(&self, now: f64) -> Result<ClientFrame, String> {
-        self.local_clock(now)?;
+    fn observation(
+        &self,
+        status: ClientStatus,
+        server: f64,
+        food: impl FnOnce() -> Vec<Food>,
+    ) -> Option<Observation> {
         let session = &self.session;
-        let status = self.status();
-        let server = session.server_time.unwrap_or(0.);
-        let observation = match (status, session.self_id, &session.setup) {
+        match (status, session.self_id, &session.setup) {
             (ClientStatus::Playing, Some(id), Some(setup)) => {
                 let me = self.snake(id, &session.sides[&id], server);
                 let opponents = self
@@ -1642,14 +1643,7 @@ impl ClientState {
                     time: server,
                     me,
                     opponents,
-                    // Repeated frames copy a contiguous snapshot rather than
-                    // walking the same ordered tree. Mutations invalidate it;
-                    // visibility, values and order still come only from bytes.
-                    // research/performance/2026-10-28-client-frame-materialization/REPORT.md.
-                    food: session
-                        .food_frame
-                        .get_or_init(|| session.food.values().cloned().collect())
-                        .clone(),
+                    food: food(),
                     prey: session.prey.values().cloned().collect(),
                     arena: Arena {
                         center: Point::default(),
@@ -1659,13 +1653,83 @@ impl ClientState {
                 })
             }
             _ => None,
-        };
+        }
+    }
+
+    fn timing(&self, now: f64) -> ClientTiming {
+        let session = &self.session;
         let recent: Vec<f64> = session
             .pongs
             .iter()
             .filter(|&&(at, _)| now - at <= PING_RANGE_SECONDS)
             .map(|&(_, rtt)| rtt)
             .collect();
+        ClientTiming {
+            ping_seconds: session.ping,
+            ping_range_seconds: (!recent.is_empty()).then(|| {
+                [
+                    recent.iter().copied().fold(f64::INFINITY, f64::min),
+                    recent.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                ]
+            }),
+            ping_wait_seconds: session.pending_ping.map(|at| (now - at).max(0.)),
+            processing_seconds: self.processing,
+            sent_commands: session
+                .sent
+                .iter()
+                .map(|&(at, action)| SentCommand {
+                    seconds_ago: (now - at).max(0.),
+                    action,
+                })
+                .collect(),
+        }
+    }
+
+    /// The built-in policy needs the same received observation and timing as
+    /// a public poll, but no HUD, minimap, or full per-field histories. Lend
+    /// the ordered food snapshot for this call instead of cloning it. No
+    /// packet can edit the session while it is borrowed for a decision.
+    pub(super) fn with_forager_input<T>(
+        &mut self,
+        now: f64,
+        decide: impl FnOnce(&Observation, &ClientTiming, f64, Option<f64>) -> T,
+    ) -> Result<Option<T>, String> {
+        self.local_clock(now)?;
+        let cached = self.session.food_frame.take();
+        let server = self.session.server_time.unwrap_or(0.);
+        let Some(observation) = self.observation(self.status(), server, || {
+            cached.unwrap_or_else(|| self.session.food.values().copied().collect())
+        }) else {
+            return Ok(None);
+        };
+        let mut receipt = self.tracker.latest_pose_age(now);
+        for at in [self.session.bodies_at, self.session.food_at]
+            .into_iter()
+            .flatten()
+        {
+            receipt = receipt.min((now - at).max(0.));
+        }
+        let pit = self.session.rules.and_then(|rules| rules.pit_radius);
+        let result = decide(&observation, &self.timing(now), receipt, pit);
+        self.session.food_frame = OnceLock::from(observation.food);
+        Ok(Some(result))
+    }
+
+    /// Poll at a local time. Reads only; receipt ages advance with `now`.
+    pub fn frame(&self, now: f64) -> Result<ClientFrame, String> {
+        self.local_clock(now)?;
+        let session = &self.session;
+        let status = self.status();
+        let server = session.server_time.unwrap_or(0.);
+        // Repeated frames copy a contiguous snapshot rather than walking
+        // the ordered tree. Every food mutation invalidates it.
+        // research/performance/2026-10-28-client-frame-materialization/REPORT.md.
+        let observation = self.observation(status, server, || {
+            session
+                .food_frame
+                .get_or_init(|| session.food.values().copied().collect())
+                .clone()
+        });
         Ok(ClientFrame {
             contract: CONTRACT.into(),
             time: now,
@@ -1680,25 +1744,7 @@ impl ClientState {
                 ..map.clone()
             }),
             hud: self.hud(now),
-            timing: ClientTiming {
-                ping_seconds: session.ping,
-                ping_range_seconds: (!recent.is_empty()).then(|| {
-                    [
-                        recent.iter().copied().fold(f64::INFINITY, f64::min),
-                        recent.iter().copied().fold(f64::NEG_INFINITY, f64::max),
-                    ]
-                }),
-                ping_wait_seconds: session.pending_ping.map(|at| (now - at).max(0.)),
-                processing_seconds: self.processing,
-                sent_commands: session
-                    .sent
-                    .iter()
-                    .map(|&(at, action)| SentCommand {
-                        seconds_ago: (now - at).max(0.),
-                        action,
-                    })
-                    .collect(),
-            },
+            timing: self.timing(now),
         })
     }
 }

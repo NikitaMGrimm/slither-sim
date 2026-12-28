@@ -79,6 +79,11 @@ impl Forager {
     }
 
     #[cfg(feature = "networking")]
+    pub(crate) fn uses_intents(&self) -> bool {
+        self.params.intent_weight != 0. || self.params.stale_margin != 0.
+    }
+
+    #[cfg(feature = "networking")]
     pub(crate) fn uplink_share(&self) -> f64 {
         self.params.uplink_share
     }

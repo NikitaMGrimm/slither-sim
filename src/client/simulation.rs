@@ -11,7 +11,7 @@
 //! 300-unit-sector interest. Snakes appear once per entry or life, then receive
 //! anchor, tail, mass and motion deltas. Native and remote coverage is shared.
 use super::{
-    Backend, Bot, ClientFrame, ClientState, ClientStatus, ForagerBot, WireEvent, WireRecord,
+    Backend, ClientFrame, ClientState, ClientStatus, ForagerBot, WireEvent, WireRecord,
     host_bots::InWorldBots,
     latency::{LatencyConfig, Random},
     presentation::FoodPresentation,
@@ -639,11 +639,11 @@ impl SimulatorBackend {
                     let _ = self.reconnect_slot(slot);
                 }
                 ClientStatus::Playing if !self.pending(slot) => {
-                    let frame = self.frame_for(slot)?;
+                    let now = self.time();
                     if let Some(action) = self
                         .background_policy
                         .get_or_insert_with(ForagerBot::new)
-                        .decide(&frame)
+                        .decide_received(&mut self.slots[slot].state, now)?
                     {
                         self.send_to(slot, action)?;
                     }

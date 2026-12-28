@@ -449,6 +449,19 @@ impl ReceivedTracker {
                 .filter(|(_, snake)| snake.alive)
         })
     }
+    /// Same fold as the Forager adapter over metadata, including our own
+    /// reports and excluding removed tracks. No report gives +infinity.
+    pub(super) fn latest_pose_age(&self, now: f64) -> f64 {
+        self.tracks
+            .iter()
+            .flatten()
+            .filter(|track| track.snake.alive)
+            .flat_map(|track| [track.position.0, track.heading.0])
+            .flatten()
+            .map(|at| (now - at).max(0.))
+            .fold(f64::INFINITY, f64::min)
+    }
+
     pub fn metadata(&self, now: f64) -> ReceivedMetadata {
         let mut metadata = ReceivedMetadata {
             connection_generation: self.connection_generation,
