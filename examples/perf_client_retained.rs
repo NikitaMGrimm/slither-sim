@@ -158,7 +158,7 @@ mod retained {
                 "materializeAllReplayFrames": self.replay_frames.report(),
                 "manualReconnect": self.reconnect.report(),
                 "scope": "disjoint wall intervals; initial setup/checkpoint, controls, counters, equality checks, trace/report serialization and returned-output destruction excluded",
-                "inseparable": "operation includes backend recording allocations, physics, encoding/delivery/decoding and returned frames; next_frame also includes actual background seekers and their internal frame materialization",
+                "inseparable": "operation includes backend recording allocations, physics, encoding/delivery/decoding and returned frames; next_frame also includes actual background seekers and their received observations",
                 "additionalFrames": "next_frame decisions materialize only slots 1..7 here; step_all decisions materialize no extra frames; reconnect checkpoints materialize all eight separately",
                 "actionSubmission": "step_all submits actions inside operation; next_frame controlled send_action is timed separately when an action exists; control calculation and zero processing metadata setters are untimed",
                 "replayScope": "persistent decoders, one frame per slot after each decision and lifecycle checkpoint; application and frame construction timed separately; zero processing metadata",
@@ -559,7 +559,7 @@ mod retained {
             ],
             "sourceHypotheses": [
                 "broadcast rebuilds sector-food maps; food_updates calls known.clone_from(current) even for unchanged maps (src/client/simulation.rs)",
-                "drive_background materializes a full frame for each eligible playing seeker (src/client/simulation.rs)",
+                "drive_background reconstructs a received observation for each eligible playing seeker (src/client/simulation.rs)",
                 "minimaps repeats full-M encoding per eligible recipient before choosing a strictly shorter V (src/client/simulation.rs)"
             ],
             "interpretation": "synthetic cost/coverage screen and source hypotheses only; no speed claim, forced compression policy or official-server inference"

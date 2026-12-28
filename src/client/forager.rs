@@ -30,9 +30,6 @@ impl ForagerBot {
 
     /// The kernel timing this adapter derives from a frame.
     pub fn timing(&self, frame: &ClientFrame) -> crate::bot::Timing {
-        let timing = &frame.timing;
-        let ping = timing.ping_seconds.unwrap_or(0.0);
-        let uplink = self.policy.uplink_share();
         let received = &frame.received;
         let age = |field: ReceivedField| field.valid.then_some(field.age_seconds);
         let receipt = received
@@ -45,6 +42,12 @@ impl ForagerBot {
             ])
             .flatten()
             .fold(f64::INFINITY, f64::min);
+        self.timing_from(&frame.timing, receipt)
+    }
+
+    fn timing_from(&self, timing: &super::ClientTiming, receipt: f64) -> crate::bot::Timing {
+        let ping = timing.ping_seconds.unwrap_or(0.0);
+        let uplink = self.policy.uplink_share();
         let receipt = if receipt.is_finite() { receipt } else { 0.0 };
         let mut result = crate::bot::Timing {
             observation_age: ping * (1.0 - uplink) + receipt,
@@ -59,6 +62,23 @@ impl ForagerBot {
             result.push_sent(command.seconds_ago, command.action);
         }
         result
+    }
+
+    pub(super) fn decide_received(
+        &mut self,
+        state: &mut super::ClientState,
+        now: f64,
+    ) -> Result<Option<Action>, String> {
+        // A4-mean has zero intent weight and stale margin. The decoder only
+        // produces finite nonnegative ages, so omitting intents adds the same
+        // zero margin. Keep the full adapter for any future policy using them.
+        if self.policy.uses_intents() {
+            return Ok(self.decide(&state.frame(now)?));
+        }
+        state.with_forager_input(now, |observation, timing, receipt, pit| {
+            let timing = self.timing_from(timing, receipt);
+            self.policy.decide_with_pit(observation, &timing, &[], pit)
+        })
     }
 }
 

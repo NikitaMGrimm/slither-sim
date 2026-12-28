@@ -553,7 +553,7 @@ submission, extra backend frames, record draining, replay application, replay
 frames and manual reconnects. They exclude control calculation, equality checks,
 counters, serialization and returned-output destruction, which process CPU and
 wall time include. Physics, encoding, delivery and decoding stay combined inside
-the operation, and `next_frame` also includes background-policy frame
+the operation, and `next_frame` also includes background-policy observation
 construction. Agree a quiet interval before reading timing, keep every raw
 sample, and report process CPU and peak memory separately from the inner wall
 intervals.

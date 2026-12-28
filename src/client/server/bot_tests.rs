@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     Config,
-    client::{SimulatorBackend, replay_record},
+    client::{Bot, SimulatorBackend, replay_record},
 };
 
 fn received_seats() -> (Vec<Seat>, f64) {

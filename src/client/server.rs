@@ -23,7 +23,7 @@
 //! challenge; selectors 11/12 choose protocol 13, selector 31 uses a short login
 //! with protocol-19 output.
 use super::{
-    Bot, BotBehavior, ClientState, ClientStatus, ForagerBot, OwnerKey, SimulationConfig,
+    BotBehavior, ClientState, ClientStatus, ForagerBot, OwnerKey, SimulationConfig,
     bot_roster::{self, BotGroup, BotStatus, Change, Roster, Rules},
     challenge,
     latency::{LatencyConfig, Link, Random},
@@ -2787,8 +2787,7 @@ impl Seat {
         if self.state.status() != ClientStatus::Playing || self.outbox.is_some() {
             return Ok(());
         }
-        let frame = self.state.frame(at)?;
-        if let Some(action) = policy.decide(&frame) {
+        if let Some(action) = policy.decide_received(&mut self.state, at)? {
             let processing = self.link.processing(latency, random);
             self.outbox = Some((at, action, processing));
         }
